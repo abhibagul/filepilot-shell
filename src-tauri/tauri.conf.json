@@ -55,7 +55,9 @@
     "windows": {
       "nsis": {
         "headerImage": "assets/installer-header.bmp",
-        "sidebarImage": "assets/installer-sidebar.bmp"
+        "sidebarImage": "assets/installer-sidebar.bmp",
+        "installerIcon": "assets/installer-icon.ico",
+        "uninstallerIcon": "assets/installer-icon.ico"
       }
     }
   }
