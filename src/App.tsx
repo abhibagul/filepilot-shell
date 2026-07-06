@@ -49,17 +49,8 @@ export default function App() {
     // Close splashscreen and show main window after dependencies are initialized
     setTimeout(async () => {
       try {
-        const { getCurrentWebviewWindow, WebviewWindow } = await import('@tauri-apps/api/webviewWindow');
-        const mainWin = getCurrentWebviewWindow();
-        const splashWin = await WebviewWindow.getByLabel('splashscreen');
-        
-        if (mainWin) {
-          await mainWin.show();
-          await mainWin.setFocus();
-        }
-        if (splashWin) {
-          await splashWin.close();
-        }
+        const { invoke } = await import('@tauri-apps/api/core');
+        await invoke('close_splashscreen');
       } catch (err) {
         console.error('Failed to transition from splashscreen to main window:', err);
       }

@@ -4,7 +4,7 @@ pub mod logger;
 mod scheduler;
 
 use state::AppState;
-use tauri::Manager;
+use tauri::{Emitter, Manager};
 use tracing_subscriber::EnvFilter;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -106,17 +106,9 @@ pub fn run() {
             commands::plugin::plugin_push_chunk,
             commands::plugin::plugin_close_stream,
             commands::plugin::select_and_install_plugin,
+            close_splashscreen,
         ])
         .setup(|app| {
-            // Explicitly show and focus the main window
-            if let Some(window) = app.get_webview_window("main") {
-                let _ = window.show();
-                let _ = window.set_focus();
-                tracing::info!("Main window shown and focused");
-            } else {
-                tracing::error!("Failed to find main window!");
-            }
-
             let app_handle = app.handle().clone();
 
             // Set up Plugin Bridge
@@ -125,24 +117,32 @@ pub fn run() {
 
             // Initialize database in background
             tauri::async_runtime::spawn(async move {
+                emit_splash_status(&app_handle, 10, "Initializing native configuration...");
+
                 let app_dir = app_handle
                     .path()
                     .app_data_dir()
                     .expect("Failed to get app data dir");
                 let db_path = app_dir.join("filepilot.db");
 
+                emit_splash_status(&app_handle, 30, "Connecting to database...");
                 match filepilot_core::db::init_db(&db_path).await {
                     Ok(pool) => {
+                        emit_splash_status(&app_handle, 60, "Running database migrations...");
                         let state = app_handle.state::<AppState>();
                         state.set_db(pool).await;
                         tracing::info!("Database initialized at {:?}", db_path);
                         
+                        emit_splash_status(&app_handle, 80, "Starting background scheduler...");
                         let state_clone = state.inner().clone();
                         let handle_clone = app_handle.clone();
                         crate::scheduler::start_scheduler(state_clone, handle_clone);
+
+                        emit_splash_status(&app_handle, 100, "Ready");
                     }
                     Err(e) => {
                         tracing::error!("Failed to initialize database: {}", e);
+                        emit_splash_status(&app_handle, 100, "Database initialization failed!");
                     }
                 }
             });
@@ -151,4 +151,24 @@ pub fn run() {
         })
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
+}
+
+fn emit_splash_status(app_handle: &tauri::AppHandle, percent: u32, text: &str) {
+    if let Some(splashscreen) = app_handle.get_webview_window("splashscreen") {
+        let _ = splashscreen.emit("splash-status", serde_json::json!({
+            "percent": percent,
+            "text": text
+        }));
+    }
+}
+
+#[tauri::command]
+async fn close_splashscreen(app_handle: tauri::AppHandle) {
+    if let Some(splashscreen) = app_handle.get_webview_window("splashscreen") {
+        let _ = splashscreen.close();
+    }
+    if let Some(main) = app_handle.get_webview_window("main") {
+        let _ = main.show();
+        let _ = main.set_focus();
+    }
 }
