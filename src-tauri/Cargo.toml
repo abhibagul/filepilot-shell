@@ -29,7 +29,6 @@ cron = "0.12"
 reqwest = { version = "0.12", features = ["json"] }
 futures = "0.3"
 base64 = "0.22"
-ssh2 = "0.9"
 aes-gcm = "0.10"
 rand = "0.8"
 sha2 = "0.10"
@@ -40,3 +39,9 @@ regex = "1"
 
 # Core crate
 filepilot-core = { workspace = true }
+
+[target.'cfg(target_os = "windows")'.dependencies]
+ssh2 = "0.9"
+
+[target.'cfg(not(target_os = "windows"))'.dependencies]
+ssh2 = { version = "0.9", features = ["vendored-openssl"] }
