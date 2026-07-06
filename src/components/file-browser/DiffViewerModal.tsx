@@ -1,0 +1,183 @@
+import { useState, useEffect } from 'react';
+import { DiffEditor } from '@monaco-editor/react';
+import { X, Loader2, GitCompare, RefreshCw } from 'lucide-react';
+import * as api from '../../lib/tauri-api';
+import { useConnectionStore } from '../../stores/connectionStore';
+
+interface DiffViewerModalProps {
+  isOpen: boolean;
+  onClose: () => void;
+  localFilePath: string;
+  remoteFilePath: string;
+  fileName: string;
+}
+
+function getEditorLanguage(fileName: string): string {
+  const ext = fileName.split('.').pop()?.toLowerCase() || '';
+  switch (ext) {
+    case 'js':
+    case 'jsx':
+      return 'javascript';
+    case 'ts':
+    case 'tsx':
+      return 'typescript';
+    case 'rs':
+      return 'rust';
+    case 'py':
+      return 'python';
+    case 'html':
+      return 'html';
+    case 'css':
+      return 'css';
+    case 'json':
+      return 'json';
+    case 'yaml':
+    case 'yml':
+      return 'yaml';
+    case 'toml':
+      return 'toml';
+    case 'xml':
+      return 'xml';
+    case 'md':
+      return 'markdown';
+    case 'sh':
+    case 'bash':
+      return 'shell';
+    default:
+      return 'plaintext';
+  }
+}
+
+export function DiffViewerModal({
+  isOpen,
+  onClose,
+  localFilePath,
+  remoteFilePath,
+  fileName,
+}: DiffViewerModalProps) {
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [localContent, setLocalContent] = useState('');
+  const [remoteContent, setRemoteContent] = useState('');
+
+  const activeConnection = useConnectionStore((s) => s.activeConnection);
+  const connectionId = activeConnection?.connection_id || '';
+
+  const loadData = async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const [localText, remoteText] = await Promise.all([
+        api.readFileContent('local', localFilePath),
+        api.readFileContent(connectionId, remoteFilePath),
+      ]);
+      setLocalContent(localText);
+      setRemoteContent(remoteText);
+    } catch (err: any) {
+      setError(err.toString());
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    if (isOpen) {
+      loadData();
+    }
+  }, [isOpen, localFilePath, remoteFilePath]);
+
+  if (!isOpen) return null;
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+      {/* Backdrop */}
+      <div className="absolute inset-0 bg-black/75 backdrop-blur-sm animate-fade-in" onClick={onClose} />
+
+      {/* Modal Box */}
+      <div className="relative w-full h-[90vh] bg-[#001e2b] border border-slate-800 rounded-xl shadow-2xl flex flex-col overflow-hidden animate-scale-in">
+        {/* Title bar */}
+        <div className="flex items-center justify-between px-4 py-3 bg-[#001721] border-b border-slate-800 shrink-0 select-none">
+          <div className="flex items-center gap-2">
+            <div className="p-1.5 rounded-lg bg-[#00b857]/15 text-[#00b857] shrink-0">
+              <GitCompare size={16} />
+            </div>
+            <div className="min-w-0">
+              <h3 className="text-xs font-bold text-[#f9fbfa] uppercase tracking-wider">
+                Compare File Changes
+              </h3>
+              <p className="text-[10px] text-slate-400 truncate mt-0.5 font-mono">
+                {fileName}
+              </p>
+            </div>
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              onClick={loadData}
+              disabled={loading}
+              className="p-1.5 rounded-lg border border-slate-700 hover:bg-slate-800 text-slate-400 hover:text-white transition-colors cursor-pointer bg-transparent"
+              title="Refresh file contents"
+            >
+              <RefreshCw size={13} className={loading ? 'animate-spin' : ''} />
+            </button>
+            <button
+              onClick={onClose}
+              className="p-1.5 rounded-lg border border-slate-700 hover:bg-slate-800 text-slate-400 hover:text-red-400 transition-colors cursor-pointer bg-transparent"
+            >
+              <X size={13} />
+            </button>
+          </div>
+        </div>
+
+        {/* Comparison body */}
+        <div className="flex-1 min-h-0 w-full overflow-hidden select-text bg-[#02080e] relative">
+          {loading ? (
+            <div className="flex flex-col items-center justify-center h-full gap-2 text-text-muted">
+              <Loader2 size={24} className="animate-spin text-brand-500" />
+              <span className="text-xs">Fetching local and remote versions...</span>
+            </div>
+          ) : error ? (
+            <div className="flex flex-col items-center justify-center h-full p-6 text-center max-w-sm mx-auto space-y-3">
+              <div className="p-3 bg-red-500/10 text-red-400 rounded-full">
+                <GitCompare size={24} />
+              </div>
+              <div>
+                <p className="text-xs text-text-primary font-bold">Compare Failed</p>
+                <p className="text-[10px] text-text-muted leading-relaxed mt-1">{error}</p>
+              </div>
+              <button
+                onClick={loadData}
+                className="px-3 py-1.5 rounded-lg bg-brand-600 hover:bg-brand-500 text-[11px] font-semibold text-white transition-all cursor-pointer border-none"
+              >
+                Retry Fetch
+              </button>
+            </div>
+          ) : (
+            <DiffEditor
+              height="100%"
+              language={getEditorLanguage(fileName)}
+              theme="vs-dark"
+              original={localContent}
+              modified={remoteContent}
+              loading={
+                <div className="flex items-center justify-center h-full gap-2 text-text-muted">
+                  <Loader2 size={16} className="animate-spin text-brand-500" />
+                  <span>Loading Monaco Diff Editor...</span>
+                </div>
+              }
+              options={{
+                readOnly: true,
+                fontSize: 12,
+                fontFamily: "JetBrains Mono, Fira Code, Menlo, Monaco, Consolas, monospace",
+                minimap: { enabled: true },
+                automaticLayout: true,
+                scrollBeyondLastLine: false,
+                renderSideBySide: true,
+                padding: { top: 8, bottom: 8 },
+              }}
+            />
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}

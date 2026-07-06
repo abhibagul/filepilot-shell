@@ -1,0 +1,62 @@
+[package]
+name = "filepilot-core"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+description = "Core transfer engine for FilePilot — protocol providers, transfer queue, sync engine"
+
+[dependencies]
+# Async
+tokio = { workspace = true }
+tokio-util = { version = "0.7", features = ["compat"] }
+async-trait = { workspace = true }
+
+# Serialization
+serde = { workspace = true }
+serde_json = { workspace = true }
+
+# Error handling
+thiserror = { workspace = true }
+anyhow = { workspace = true }
+opendal = { version = "0.50", features = ["services-s3", "services-webdav"] }
+futures = "0.3"
+
+# Logging
+tracing = { workspace = true }
+
+# Date/time
+chrono = { workspace = true }
+
+# SSH/SFTP
+russh = "0.49"
+russh-sftp = "2.1"
+russh-keys = "0.46"
+ssh-key = "0.6"
+
+# FTP/FTPS
+suppaftp = { version = "6", features = ["async", "async-native-tls"] }
+
+# WebDAV — deferred to Phase 3 (its reqwest dep pulls in aws-lc-sys)
+# reqwest_dav = "0.3"
+# reqwest = { version = "0.12", features = ["native-tls", "json", "stream"] }
+
+# S3 (via OpenDAL for multi-backend support) — deferred to Phase 3
+# opendal = { version = "0.51", features = ["services-s3", "services-fs"] }
+
+# SQLite
+sqlx = { version = "0.8", features = ["runtime-tokio", "sqlite"] }
+
+# Credential storage
+keyring = { version = "3", features = ["sync-secret-service", "windows-native", "apple-native"] }
+
+# Encryption
+aes-gcm = "0.10"
+pbkdf2 = "0.12"
+sha2 = "0.10"
+rand = "0.8"
+
+# Misc
+uuid = { version = "1", features = ["v4", "serde"] }
+dirs = "6"
+base64 = "0.22"
+

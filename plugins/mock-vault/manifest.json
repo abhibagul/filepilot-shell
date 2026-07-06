@@ -1,0 +1,40 @@
+{
+  "id": "mock-vault",
+  "name": "Mock Vault",
+  "version": "1.0.0",
+  "description": "Simulates a vault storage protocol. Reads and writes files to a mock in-memory database.",
+  "entry": "index.js",
+  "protocol": {
+    "scheme": "mockvault",
+    "name": "Mock Vault",
+    "capabilities": {
+      "can_resume": false,
+      "can_rename": true,
+      "can_chmod": false,
+      "can_symlink": false,
+      "can_set_modified": false,
+      "can_server_side_copy": false
+    }
+  },
+  "settings": [
+    {
+      "key": "endpoint",
+      "label": "Endpoint URL",
+      "type": "text",
+      "default": "https://vault.mock.internal"
+    },
+    {
+      "key": "mock_token",
+      "label": "Security Token",
+      "type": "password",
+      "default": "hvs.dummy_vault_token"
+    }
+  ],
+  "panels": [
+    {
+      "id": "vault-stats",
+      "title": "Vault Statistics",
+      "icon": "Shield"
+    }
+  ]
+}

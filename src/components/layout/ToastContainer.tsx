@@ -1,0 +1,57 @@
+import { X, CheckCircle, AlertTriangle, AlertCircle, Info } from 'lucide-react';
+import { useToastStore } from '../../stores/toastStore';
+
+export function ToastContainer() {
+  const toasts = useToastStore((s) => s.toasts);
+  const removeToast = useToastStore((s) => s.removeToast);
+
+  const getIcon = (type: string) => {
+    switch (type) {
+      case 'success':
+        return <CheckCircle size={15} className="text-[#00b857] shrink-0" />;
+      case 'error':
+        return <AlertCircle size={15} className="text-[#ef4444] shrink-0" />;
+      case 'warning':
+        return <AlertTriangle size={15} className="text-[#facc15] shrink-0" />;
+      default:
+        return <Info size={15} className="text-[#38bdf8] shrink-0" />;
+    }
+  };
+
+  const getBorderColor = (type: string) => {
+    switch (type) {
+      case 'success':
+        return 'border-l-4 border-l-[#00b857] border-y border-r border-[#113243]';
+      case 'error':
+        return 'border-l-4 border-l-[#ef4444] border-y border-r border-[#113243]';
+      case 'warning':
+        return 'border-l-4 border-l-[#facc15] border-y border-r border-[#113243]';
+      default:
+        return 'border-l-4 border-l-[#38bdf8] border-y border-r border-[#113243]';
+    }
+  };
+
+  return (
+    <div className="fixed bottom-4 right-4 z-[9999] flex flex-col gap-2 max-w-sm w-full pointer-events-none select-none">
+      {toasts.map((toast) => (
+        <div
+          key={toast.id}
+          className={`flex items-start gap-3 p-3.5 bg-[#001e2b] rounded shadow-2xl text-left pointer-events-auto animate-slide-in-right ${getBorderColor(
+            toast.type
+          )}`}
+        >
+          {getIcon(toast.type)}
+          <div className="flex-1 text-[11px] font-semibold text-[#f9fbfa] leading-snug font-sans">
+            {toast.message}
+          </div>
+          <button
+            onClick={() => removeToast(toast.id)}
+            className="p-0.5 rounded hover:bg-slate-800 text-slate-400 hover:text-white transition-colors border-none bg-transparent cursor-pointer shrink-0"
+          >
+            <X size={12} />
+          </button>
+        </div>
+      ))}
+    </div>
+  );
+}

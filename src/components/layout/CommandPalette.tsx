@@ -1,0 +1,681 @@
+import { useState, useEffect, useRef } from 'react';
+import { 
+  Search, Command, FileCode, HelpCircle, Laptop, Server, HardDrive, 
+  Settings, RefreshCw, Sliders, LogOut, Shuffle, ShieldCheck 
+} from 'lucide-react';
+import { useFileSystemStore } from '../../stores/fileSystemStore';
+import { useConnectionStore } from '../../stores/connectionStore';
+import { useModalStore } from '../../stores/modalStore';
+import * as api from '../../lib/tauri-api';
+import { useThemeStore } from '../../stores/themeStore';
+
+interface PaletteItem {
+  id: string;
+  name: string;
+  category: string;
+  shortcut?: string;
+  icon?: any;
+  action: () => void;
+}
+
+export function CommandPalette() {
+  const {
+    commandPaletteOpen,
+    setCommandPaletteOpen,
+    filePaletteOpen,
+    setFilePaletteOpen,
+    activeTabId,
+    addTab,
+    duplicateTab,
+    closeTab,
+    activePane,
+    localEntries,
+    remoteEntries,
+    localPath,
+    remotePath,
+    refreshLocal,
+    refreshRemote,
+    toggleCompareActive,
+    toggleSynchronizedBrowsing,
+    setSearchOpen,
+    showMessageLog,
+    showTransferPanel,
+    toggleMessageLog,
+    toggleTransferPanel,
+    navigateLocal,
+    navigateRemote,
+    leftConnectionId,
+    setLeftConnectionId,
+    updateTabConnection,
+  } = useFileSystemStore();
+
+  const activeConnection = useConnectionStore((s) => s.activeConnection);
+  const profiles = useConnectionStore((s) => s.profiles);
+  const connect = useConnectionStore((s) => s.connect);
+  const disconnect = useConnectionStore((s) => s.disconnect);
+  const { prompt } = useModalStore();
+
+  const [query, setQuery] = useState('');
+  const [selectedIndex, setSelectedIndex] = useState(0);
+  const [isModeFile, setIsModeFile] = useState(false);
+  const [activeConnections, setActiveConnections] = useState<any[]>([]);
+
+  const inputRef = useRef<HTMLInputElement>(null);
+  const scrollContainerRef = useRef<HTMLDivElement>(null);
+
+  const loadActiveConns = async () => {
+    try {
+      const status = await api.getConnectionStatus();
+      setActiveConnections(status);
+    } catch (_) {}
+  };
+
+  // Poll connection status while open
+  useEffect(() => {
+    if (commandPaletteOpen || filePaletteOpen) {
+      loadActiveConns();
+      const interval = setInterval(loadActiveConns, 3000);
+      return () => clearInterval(interval);
+    }
+  }, [commandPaletteOpen, filePaletteOpen]);
+
+  // Synchronize mode based on which palette was opened
+  useEffect(() => {
+    if (commandPaletteOpen) {
+      setIsModeFile(false);
+      setQuery('');
+      setSelectedIndex(0);
+    } else if (filePaletteOpen) {
+      setIsModeFile(true);
+      setQuery('');
+      setSelectedIndex(0);
+    }
+  }, [commandPaletteOpen, filePaletteOpen]);
+
+  // Focus input on mount / toggle
+  useEffect(() => {
+    if (commandPaletteOpen || filePaletteOpen) {
+      setTimeout(() => {
+        inputRef.current?.focus();
+      }, 50);
+    }
+  }, [commandPaletteOpen, filePaletteOpen]);
+
+  if (!commandPaletteOpen && !filePaletteOpen) return null;
+
+  const closePalette = () => {
+    setCommandPaletteOpen(false);
+    setFilePaletteOpen(false);
+  };
+
+  // Standard commands
+  const staticCommands: PaletteItem[] = [
+    {
+      id: 'conn-mgr',
+      name: 'Open Connection Manager',
+      category: 'Session',
+      shortcut: 'Ctrl + N',
+      icon: Server,
+      action: () => window.dispatchEvent(new CustomEvent('open-connection-modal')),
+    },
+    {
+      id: 'migration-wizard',
+      name: 'Open Multi-Cloud Migration Wizard',
+      category: 'Actions',
+      icon: Shuffle,
+      action: () => window.dispatchEvent(new CustomEvent('open-migration-modal')),
+    },
+    {
+      id: 'dry-run-toggle',
+      name: 'Toggle Simulation / Dry Run Mode',
+      category: 'Actions',
+      icon: Sliders,
+      action: () => window.dispatchEvent(new CustomEvent('toggle-dry-run')),
+    },
+    {
+      id: 'toggle-encryption',
+      name: 'Toggle Encrypted Uploads / Downloads',
+      category: 'Security',
+      icon: ShieldCheck,
+      action: () => {
+        const store = useFileSystemStore.getState();
+        store.setEncryptionEnabled(!store.encryptionEnabled);
+        alert(`Encryption ${!store.encryptionEnabled ? 'Enabled' : 'Disabled'}`);
+      },
+    },
+    {
+      id: 'create-dir',
+      name: 'Create New Directory / Folder',
+      category: 'Files',
+      icon: HardDrive,
+      action: async () => {
+        const name = await prompt('Create Directory', 'Enter new directory name:');
+        if (!name) return;
+        try {
+          const isLocal = activePane === 'local';
+          const connectionId = isLocal ? 'local' : (activeConnection?.connection_id || '');
+          const parentPath = isLocal ? localPath : remotePath;
+          const fullPath = parentPath === '.' || parentPath === '' ? name : `${parentPath}/${name}`;
+          await useFileSystemStore.getState().createDirectory(connectionId, fullPath);
+          if (isLocal) {
+            refreshLocal();
+          } else if (activeConnection) {
+            refreshRemote(activeConnection.connection_id);
+          }
+        } catch (err) {
+          alert('Failed to create directory: ' + err);
+        }
+      },
+    },
+    {
+      id: 'create-file',
+      name: 'Create New Empty File',
+      category: 'Files',
+      icon: FileCode,
+      action: async () => {
+        const name = await prompt('Create File', 'Enter new file name:');
+        if (!name) return;
+        try {
+          const isLocal = activePane === 'local';
+          const connectionId = isLocal ? 'local' : (activeConnection?.connection_id || '');
+          const parentPath = isLocal ? localPath : remotePath;
+          const fullPath = parentPath === '.' || parentPath === '' ? name : `${parentPath}/${name}`;
+          await useFileSystemStore.getState().createFile(connectionId, fullPath);
+          if (isLocal) {
+            refreshLocal();
+          } else if (activeConnection) {
+            refreshRemote(activeConnection.connection_id);
+          }
+        } catch (err) {
+          alert('Failed to create file: ' + err);
+        }
+      },
+    },
+    {
+      id: 'settings',
+      name: 'Open Application Settings',
+      category: 'Preferences',
+      shortcut: 'Ctrl + S',
+      icon: Settings,
+      action: () => window.dispatchEvent(new CustomEvent('open-settings-modal')),
+    },
+    {
+      id: 'open-about',
+      name: 'Open About FilePilot Panel',
+      category: 'Help',
+      icon: HelpCircle,
+      action: () => window.dispatchEvent(new CustomEvent('open-settings-modal', { detail: { tab: 'about' } })),
+    },
+    {
+      id: 'open-credits',
+      name: 'Open Credits & Open Source Thanks',
+      category: 'Help',
+      icon: Sliders,
+      action: () => window.dispatchEvent(new CustomEvent('open-settings-modal', { detail: { tab: 'credits' } })),
+    },
+    {
+      id: 'shortcuts',
+      name: 'Open Keyboard Shortcuts Panel',
+      category: 'Help',
+      shortcut: '?',
+      icon: HelpCircle,
+      action: () => window.dispatchEvent(new CustomEvent('open-shortcuts-modal')),
+    },
+    {
+      id: 'new-tab',
+      name: 'New Tab (Local Session)',
+      category: 'Tabs',
+      icon: Laptop,
+      action: () => addTab('Local Session'),
+    },
+    {
+      id: 'dup-tab',
+      name: 'Duplicate Active Session Tab',
+      category: 'Tabs',
+      icon: Laptop,
+      action: () => duplicateTab(activeTabId),
+    },
+    {
+      id: 'close-tab',
+      name: 'Close Active Session Tab',
+      category: 'Tabs',
+      icon: LogOut,
+      action: () => closeTab(activeTabId),
+    },
+    {
+      id: 'refresh',
+      name: 'Refresh Directory Listings',
+      category: 'Navigation',
+      shortcut: 'Ctrl + R',
+      icon: RefreshCw,
+      action: async () => {
+        if (activePane === 'local') {
+          await refreshLocal();
+        } else if (activeConnection) {
+          await refreshRemote(activeConnection.connection_id);
+        }
+      },
+    },
+    {
+      id: 'compare-toggle',
+      name: 'Toggle Comparison Mode',
+      category: 'Files',
+      icon: Sliders,
+      action: () => toggleCompareActive(),
+    },
+    {
+      id: 'sync-browse-toggle',
+      name: 'Toggle Synchronized Browsing',
+      category: 'Navigation',
+      icon: RefreshCw,
+      action: () => toggleSynchronizedBrowsing(),
+    },
+    {
+      id: 'console-toggle',
+      name: 'Toggle Console Panel (Logs & Queue)',
+      category: 'Layout',
+      icon: Sliders,
+      action: () => {
+        const isOpen = showMessageLog || showTransferPanel;
+        if (isOpen) {
+          if (showMessageLog) toggleMessageLog();
+          if (showTransferPanel) toggleTransferPanel();
+        } else {
+          toggleTransferPanel();
+        }
+      },
+    },
+    {
+      id: 'search-files',
+      name: 'Search Files recursively',
+      category: 'Files',
+      shortcut: 'Ctrl + F',
+      icon: Search,
+      action: () => setSearchOpen(true),
+    },
+    {
+      id: 'fetch-url',
+      name: 'Direct URL Download (Fetch Web File)',
+      category: 'Files',
+      icon: RefreshCw,
+      action: async () => {
+        const url = await prompt('Direct URL Download', 'Enter Web URL to download directly into active directory:');
+        if (!url) return;
+        try {
+          const isLocal = activePane === 'local';
+          const destPath = isLocal ? localPath : remotePath;
+          const destConnectionId = isLocal ? null : (activeConnection?.connection_id || null);
+          await api.downloadUrlToPath(url, destConnectionId, destPath);
+          alert('URL download completed successfully!');
+          if (isLocal) {
+            refreshLocal();
+          } else if (activeConnection) {
+            refreshRemote(activeConnection.connection_id);
+          }
+        } catch (err) {
+          alert('Failed to download URL: ' + err);
+        }
+      },
+    },
+    {
+      id: 'focus-local',
+      name: 'Focus Local Pane',
+      category: 'Navigation',
+      icon: HardDrive,
+      action: () => useFileSystemStore.getState().setActivePane('local'),
+    },
+    {
+      id: 'focus-remote',
+      name: 'Focus Remote Pane',
+      category: 'Navigation',
+      icon: Server,
+      action: () => {
+        if (activeConnection) {
+          useFileSystemStore.getState().setActivePane('remote');
+        } else {
+          alert('No active remote connection.');
+        }
+      },
+    },
+    {
+      id: 'disconnect',
+      name: 'Disconnect from Current Server',
+      category: 'Session',
+      icon: LogOut,
+      action: () => {
+        if (activeConnection) {
+          disconnect();
+        }
+      },
+    },
+    {
+      id: 'toggle-theme',
+      name: 'Toggle Dark / Light Mode',
+      category: 'Preferences',
+      icon: Shuffle,
+      action: () => useThemeStore.getState().toggleTheme(),
+    },
+    {
+      id: 'plugin-guide',
+      name: 'Open Plugin Creator Developer Guide',
+      category: 'Help',
+      icon: FileCode,
+      action: () => useFileSystemStore.getState().addPluginDocsTab(),
+    },
+    {
+      id: 'macro-docs',
+      name: 'Open Macro API Documentation Reference',
+      category: 'Help',
+      icon: HelpCircle,
+      action: () => useFileSystemStore.getState().addMacroDocsTab(),
+    },
+  ];
+
+  // Saved profile connect shortcuts
+  const profileCommands: PaletteItem[] = (profiles || []).filter(Boolean).map(p => ({
+    id: `connect-profile-${p.id}`,
+    name: `Connect to Saved Profile: ${p.name}`,
+    category: 'Connections',
+    shortcut: p.protocol?.toUpperCase() || '',
+    icon: Server,
+    action: async () => {
+      alert(`Connecting to "${p.name}"...`);
+      try {
+        await connect({
+          protocol: p.protocol,
+          host: p.host,
+          port: p.port,
+          username: p.username,
+          password: p.credential_id || undefined,
+        }, p.id);
+        useFileSystemStore.getState().setActivePane('remote');
+      } catch (err) {
+        alert('Connection failed: ' + err);
+      }
+    }
+  }));
+
+  // Symmetrical pane switching controls
+  const activeConnCommands: PaletteItem[] = [];
+  
+  // Left local switch option
+  if (leftConnectionId !== null) {
+    activeConnCommands.push({
+      id: 'switch-left-local',
+      name: 'Switch Left Pane to: Local Drive',
+      category: 'Layout',
+      icon: HardDrive,
+      action: () => setLeftConnectionId(null),
+    });
+  }
+
+  const activeConnList = Array.isArray(activeConnections) ? activeConnections.filter(Boolean) : [];
+  activeConnList.forEach(c => {
+    // Switch left pane
+    if (leftConnectionId !== c.connection_id && (activeConnection?.connection_id !== c.connection_id)) {
+      activeConnCommands.push({
+        id: `switch-left-conn-${c.connection_id}`,
+        name: `Switch Left Pane to Server: ${c.host}`,
+        category: 'Layout',
+        icon: Server,
+        action: () => setLeftConnectionId(c.connection_id),
+      });
+    }
+    // Switch right pane
+    if (activeConnection?.connection_id !== c.connection_id && leftConnectionId !== c.connection_id) {
+      activeConnCommands.push({
+        id: `switch-right-conn-${c.connection_id}`,
+        name: `Switch Right Pane to Server: ${c.host}`,
+        category: 'Layout',
+        icon: Server,
+        action: () => updateTabConnection(c.connection_id, c.host),
+      });
+    }
+  });
+
+  const allCommands = [...staticCommands, ...profileCommands, ...activeConnCommands];
+
+  // Resolve files list
+  const activeEntries = activePane === 'local' ? localEntries : remoteEntries;
+  const filesList: PaletteItem[] = (activeEntries || [])
+    .filter((e) => e && e.name !== '..' && e.name !== '.')
+    .map((e) => ({
+      id: e.path,
+      name: e.name,
+      category: 'Files',
+      path: e.path,
+      isDir: e.entry_type === 'directory',
+      icon: FileCode,
+      action: () => {
+        if (e.entry_type === 'directory') {
+          if (activePane === 'local') {
+            navigateLocal(e.path);
+          } else if (activeConnection) {
+            navigateRemote(activeConnection.connection_id, e.path);
+          }
+        } else {
+          if (activePane === 'local') {
+            useFileSystemStore.getState().selectLocalPaths([e.path], true);
+          } else {
+            useFileSystemStore.getState().selectRemotePaths([e.path], true);
+          }
+        }
+      }
+    }));
+
+  // Filtering list
+  const queryLower = query.toLowerCase();
+  const rawItems = isModeFile ? filesList : allCommands;
+
+  const filteredItems = rawItems.filter((item) =>
+    item && (
+      item.name?.toLowerCase().includes(queryLower) ||
+      item.category?.toLowerCase().includes(queryLower)
+    )
+  );
+
+  // Group items by category to render category headers
+  const categories: { [key: string]: typeof filteredItems } = {};
+  filteredItems.forEach(item => {
+    if (!item) return;
+    const cat = item.category || 'Other';
+    if (!categories[cat]) {
+      categories[cat] = [];
+    }
+    categories[cat].push(item);
+  });
+
+  // Keep a flattened version of the grouped items to match index selection precisely
+  const orderedItems: typeof filteredItems = [];
+  Object.keys(categories).forEach(cat => {
+    orderedItems.push(...(categories[cat] || []));
+  });
+
+  // Adjust scroll position for active index
+  const adjustScroll = (index: number) => {
+    if (!scrollContainerRef.current) return;
+    const container = scrollContainerRef.current;
+    const itemElements = container.querySelectorAll('.palette-item');
+    if (itemElements.length > index) {
+      const activeEl = itemElements[index] as HTMLElement;
+      const containerTop = container.scrollTop;
+      const containerBottom = containerTop + container.clientHeight;
+      const elemTop = activeEl.offsetTop;
+      const elemBottom = elemTop + activeEl.clientHeight;
+
+      if (elemTop < containerTop) {
+        container.scrollTop = elemTop;
+      } else if (elemBottom > containerBottom) {
+        container.scrollTop = elemBottom - container.clientHeight;
+      }
+    }
+  };
+
+  // Keep selectedIndex in bounds of matching items safely at render time
+  const maxIdx = orderedItems.length - 1;
+  const safeSelectedIndex = Math.max(0, Math.min(selectedIndex, maxIdx >= 0 ? maxIdx : 0));
+
+  const handleKeyDown = async (e: React.KeyboardEvent) => {
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      closePalette();
+    } else if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      setSelectedIndex((prev) => {
+        const next = prev + 1 >= orderedItems.length ? 0 : prev + 1;
+        adjustScroll(next);
+        return next;
+      });
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      setSelectedIndex((prev) => {
+        const next = prev - 1 < 0 ? orderedItems.length - 1 : prev - 1;
+        adjustScroll(next);
+        return next;
+      });
+    } else if (e.key === 'Enter') {
+      e.preventDefault();
+      if (orderedItems.length === 0) return;
+
+      const activeItem = orderedItems[safeSelectedIndex];
+      if (activeItem) {
+        closePalette();
+        activeItem.action();
+      }
+    } else if (e.key === 'Backspace' && query === '' && isModeFile) {
+      e.preventDefault();
+      setIsModeFile(false);
+      setSelectedIndex(0);
+    }
+  };
+
+  // Helper to render inline highlighted query text
+  const highlightText = (text: string, highlight: string) => {
+    if (!highlight.trim()) return <span>{text}</span>;
+    const regex = new RegExp(`(${highlight.replace(/[-\/\\^$*+?.()|[\]{}]/g, '\\$&')})`, 'gi');
+    const parts = text.split(regex);
+    return (
+      <span>
+        {parts.map((part, i) => 
+          regex.test(part) ? (
+            <mark key={i} className="bg-[#00b857]/30 text-[#00b857] font-semibold rounded-sm px-0.5">{part}</mark>
+          ) : (
+            <span key={i}>{part}</span>
+          )
+        )}
+      </span>
+    );
+  };
+
+
+  // Flattened ordered render array builders
+  let absoluteIndex = 0;
+
+  return (
+    <div className="fixed inset-0 z-[100] flex items-start justify-center pt-[12vh] p-4 select-none">
+      {/* Premium glassmorphic background overlay */}
+      <div 
+        className="absolute inset-0 bg-[#000a10]/80 backdrop-blur-md transition-opacity duration-200 animate-fade-in" 
+        onClick={closePalette} 
+      />
+
+      {/* Glossy Palette Container with border glow */}
+      <div className="relative w-full max-w-lg bg-[#001721]/90 backdrop-blur-lg border border-[#113243] rounded-xl shadow-[0_0_50px_rgba(0,184,87,0.15)] overflow-hidden flex flex-col max-h-[50vh] animate-scale-in">
+        
+        {/* Search Input Box */}
+        <div className="flex items-center gap-2.5 px-3 py-3 border-b border-[#113243] bg-[#001017]/40">
+          {isModeFile ? (
+            <FileCode size={15} className="text-[#00b857] shrink-0" />
+          ) : (
+            <Search size={15} className="text-slate-400 shrink-0 animate-pulse" />
+          )}
+          <input
+            ref={inputRef}
+            type="text"
+            value={query}
+            onChange={(e) => {
+              setQuery(e.target.value);
+              setSelectedIndex(0);
+            }}
+            onKeyDown={handleKeyDown}
+            placeholder={
+              isModeFile
+                ? "Search files in active directory (Backspace to exit)..."
+                : "Type a command or '>' to filter files..."
+            }
+            className="flex-1 bg-transparent border-none text-white text-xs focus:outline-none placeholder:text-slate-500 font-sans"
+          />
+          <div className="shrink-0 flex items-center gap-1.5 bg-[#001017] border border-[#113243] rounded-md px-2 py-0.5 text-[8px] font-black text-slate-400">
+            <Command size={8} />
+            <span>ESC</span>
+          </div>
+        </div>
+
+        {/* Grouped Category Options List */}
+        <div
+          ref={scrollContainerRef}
+          className="flex-1 overflow-y-auto py-2 max-h-[320px] scrollbar-thin scrollbar-thumb-[#113243]"
+        >
+          {orderedItems.length === 0 ? (
+            <div className="flex flex-col items-center justify-center py-10 text-center text-slate-500 gap-2">
+              <HelpCircle size={22} className="opacity-30" />
+              <span className="text-[11px] font-bold">No results found for "{query}"</span>
+            </div>
+          ) : (
+            Object.keys(categories).map((catName) => (
+              <div key={catName} className="space-y-0.5">
+                {/* Category Header */}
+                <div className="px-3.5 py-1 text-[8px] uppercase tracking-wider text-[#00b857] font-black bg-[#001721] opacity-75">
+                  {catName}
+                </div>
+
+                {/* Items */}
+                {categories[catName].map((item) => {
+                  const currentAbsIdx = absoluteIndex++;
+                  const isActive = currentAbsIdx === safeSelectedIndex;
+                  const Icon = item.icon || Laptop;
+
+                  return (
+                    <div
+                      key={item.id}
+                      onMouseEnter={() => setSelectedIndex(currentAbsIdx)}
+                      onClick={() => {
+                        closePalette();
+                        item.action();
+                      }}
+                      className={`palette-item flex items-center justify-between px-3.5 py-2 cursor-pointer transition-all border-l-2
+                        ${isActive 
+                          ? 'bg-[#002534] border-[#00b857] text-white shadow-inner translate-x-0.5' 
+                          : 'border-transparent text-slate-300 hover:text-white'
+                        }`}
+                    >
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <Icon size={12} className={isActive ? 'text-[#00b857]' : 'text-slate-500'} />
+                        <div className="flex flex-col min-w-0">
+                          <span className="text-[10.5px] font-semibold truncate leading-tight">
+                            {highlightText(item.name, query)}
+                          </span>
+                          {isModeFile && (
+                            <span className="text-[7.5px] text-slate-500 truncate font-mono mt-0.5">
+                              {item.id}
+                            </span>
+                          )}
+                        </div>
+                      </div>
+
+                      {!isModeFile && item.shortcut && (
+                        <span className="text-[8px] font-mono font-bold text-slate-500 bg-[#001017] border border-[#113243] px-1.5 py-0.5 rounded shrink-0">
+                          {item.shortcut}
+                        </span>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            ))
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}

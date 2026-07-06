@@ -1,0 +1,311 @@
+import { useState, useEffect } from 'react';
+import { Sidebar } from './Sidebar';
+import { Toolbar } from './Toolbar';
+import { TabBar } from './TabBar';
+import { QuickConnectBar } from './QuickConnectBar';
+import { StatusBar } from './StatusBar';
+import { DualPaneView } from '../../views/DualPaneView';
+import { ConnectionModal } from '../connection/ConnectionModal';
+import { SplitPane } from './SplitPane';
+import { TransferPanel } from '../transfer/TransferPanel';
+import { OnboardingModal } from './OnboardingModal';
+import { MasterPasswordModal } from '../connection/MasterPasswordModal';
+import { useSecurityStore } from '../../stores/securityStore';
+import { SettingsModal } from './SettingsModal';
+import { ShortcutsModal } from './ShortcutsModal';
+import { SearchModal } from '../file-browser/SearchModal';
+import { useFileSystemStore } from '../../stores/fileSystemStore';
+import { useConnectionStore } from '../../stores/connectionStore';
+import { toggleDevtools } from '../../lib/tauri-api';
+import { CommandPalette } from './CommandPalette';
+import { useAlertStore } from '../../stores/alertStore';
+import { AlertContainer } from './AlertContainer';
+import { MigrationWizardModal } from './MigrationWizardModal';
+import { MacroEditorTabPane } from './MacroEditorTabPane';
+import { MacroDocsTabPane } from './MacroDocsTabPane';
+import { PluginPanelTabPane } from './PluginPanelTabPane';
+import { PluginDocsTabPane } from './PluginDocsTabPane';
+
+import { useThemeStore } from '../../stores/themeStore';
+
+// Global window alert redirector to premium custom alert modal dialogs
+if (typeof window !== 'undefined') {
+  window.alert = (message: any) => {
+    const msg = String(message);
+    let type: 'info' | 'success' | 'warning' | 'error' = 'info';
+    const lower = msg.toLowerCase();
+    if (lower.includes('fail') || lower.includes('error') || lower.includes('invalid') || lower.includes('denied')) {
+      type = 'error';
+    } else if (
+      lower.includes('success') ||
+      lower.includes('complete') ||
+      lower.includes('imported') ||
+      lower.includes('exported') ||
+      lower.includes('created') ||
+      lower.includes('test successful') ||
+      lower.includes('unlocked')
+    ) {
+      type = 'success';
+    } else if (lower.includes('warn') || lower.includes('please') || lower.includes('select') || lower.includes('choose') || lower.includes('compressing') || lower.includes('extracting')) {
+      type = 'warning';
+    }
+    useAlertStore.getState().addAlert(msg, type);
+  };
+}
+
+export function AppShell() {
+  const theme = useThemeStore((s) => s.theme);
+  const [showConnectionModal, setShowConnectionModal] = useState(false);
+  const [showSettingsModal, setShowSettingsModal] = useState(false);
+  const [settingsInitialTab, setSettingsInitialTab] = useState<string>('general');
+  const [showShortcutsModal, setShowShortcutsModal] = useState(false);
+  const [showMigrationModal, setShowMigrationModal] = useState(false);
+  
+  const checkStatus = useSecurityStore((s) => s.checkStatus);
+  const isMasterSet = useSecurityStore((s) => s.isMasterSet);
+  const isUnlocked = useSecurityStore((s) => s.isUnlocked);
+  const checking = useSecurityStore((s) => s.checking);
+
+  // File system store bindings for keybindings
+  const activePane = useFileSystemStore((s) => s.activePane);
+  const activeTab = useFileSystemStore((s) => s.tabs.find(t => t.id === s.activeTabId));
+  const refreshLocal = useFileSystemStore((s) => s.refreshLocal);
+  const refreshRemote = useFileSystemStore((s) => s.refreshRemote);
+  const activeConnection = useConnectionStore((s) => s.activeConnection);
+  
+  const searchOpen = useFileSystemStore((s) => s.searchOpen);
+  const setSearchOpen = useFileSystemStore((s) => s.setSearchOpen);
+  const showMessageLog = useFileSystemStore((s) => s.showMessageLog);
+  const showTransferPanel = useFileSystemStore((s) => s.showTransferPanel);
+
+  const showLocalPreview = useFileSystemStore((s) => s.showLocalPreview);
+  const showRemotePreview = useFileSystemStore((s) => s.showRemotePreview);
+  const setShowLocalPreview = useFileSystemStore((s) => s.setShowLocalPreview);
+  const setShowRemotePreview = useFileSystemStore((s) => s.setShowRemotePreview);
+
+  const setCommandPaletteOpen = useFileSystemStore((s) => s.setCommandPaletteOpen);
+  const setFilePaletteOpen = useFileSystemStore((s) => s.setFilePaletteOpen);
+
+  useEffect(() => {
+    checkStatus();
+  }, [checkStatus]);
+
+  // Auto-route to a file-browser tab when a remote connection succeeds
+  useEffect(() => {
+    if (activeConnection) {
+      const store = useFileSystemStore.getState();
+      const currentTab = store.tabs.find(t => t.id === store.activeTabId);
+      
+      // If no active tab or if the active tab is macro editor/docs, switch to/create a file browser tab
+      if (!currentTab || currentTab.type === 'macro-editor' || currentTab.type === 'macro-docs') {
+        const fileTab = store.tabs.find(t => !t.type || t.type === 'file-browser');
+        if (fileTab) {
+          store.setActiveTabId(fileTab.id);
+        } else {
+          store.addTab(activeConnection.host || 'Remote Session', activeConnection.connection_id);
+        }
+      }
+    }
+  }, [activeConnection]);
+
+  // Listen to window events from the Command Palette
+  useEffect(() => {
+    const onOpenConn = () => setShowConnectionModal(true);
+    const onOpenSettings = (e: Event) => {
+      const customEvent = e as CustomEvent;
+      const initialTab = customEvent.detail?.tab || 'general';
+      setSettingsInitialTab(initialTab);
+      setShowSettingsModal(true);
+    };
+    const onOpenShortcuts = () => setShowShortcutsModal(true);
+    const onOpenMigration = () => setShowMigrationModal(true);
+
+    window.addEventListener('open-connection-modal', onOpenConn);
+    window.addEventListener('open-settings-modal', onOpenSettings);
+    window.addEventListener('open-shortcuts-modal', onOpenShortcuts);
+    window.addEventListener('open-migration-modal', onOpenMigration);
+
+    return () => {
+      window.removeEventListener('open-connection-modal', onOpenConn);
+      window.removeEventListener('open-settings-modal', onOpenSettings);
+      window.removeEventListener('open-shortcuts-modal', onOpenShortcuts);
+      window.removeEventListener('open-migration-modal', onOpenMigration);
+    };
+  }, []);
+
+  // Bind global keyboard shortcuts
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      const isCtrl = e.ctrlKey || e.metaKey;
+
+      // DevTools toggle shortcut (Ctrl+Shift+D) — works everywhere
+      if (isCtrl && e.shiftKey && e.key.toLowerCase() === 'd') {
+        e.preventDefault();
+        toggleDevtools().catch(console.error);
+        return;
+      }
+
+      const target = e.target as HTMLElement;
+      if (
+        (target && ['INPUT', 'SELECT', 'TEXTAREA'].includes(target.tagName)) ||
+        target.isContentEditable
+      ) {
+        return;
+      }
+
+
+      if ((isCtrl && e.shiftKey && e.key.toLowerCase() === 'p') || (isCtrl && e.key.toLowerCase() === 'k')) {
+        e.preventDefault();
+        setCommandPaletteOpen(true);
+      } else if (isCtrl && !e.shiftKey && e.key.toLowerCase() === 'p') {
+        e.preventDefault();
+        setFilePaletteOpen(true);
+      } else if (isCtrl && e.altKey && e.key.toLowerCase() === 'p') {
+        e.preventDefault();
+        if (activePane === 'local') {
+          setShowLocalPreview(!showLocalPreview);
+        } else {
+          setShowRemotePreview(!showRemotePreview);
+        }
+      } else if (isCtrl && e.key.toLowerCase() === 'n') {
+        e.preventDefault();
+        setShowConnectionModal(true);
+      } else if (isCtrl && e.key.toLowerCase() === 's') {
+        e.preventDefault();
+        setShowSettingsModal(true);
+      } else if (isCtrl && e.key.toLowerCase() === 'f') {
+        e.preventDefault();
+        setSearchOpen(true);
+      } else if (isCtrl && e.key.toLowerCase() === 'r') {
+        e.preventDefault();
+        if (activePane === 'local') {
+          refreshLocal();
+        } else if (activeConnection) {
+          refreshRemote(activeConnection.connection_id);
+        }
+      } else if (e.key === 'Tab') {
+        e.preventDefault();
+        const nextPane = activePane === 'local' ? 'remote' : 'local';
+        useFileSystemStore.getState().setActivePane(nextPane);
+      } else if (e.key === '?') {
+        e.preventDefault();
+        setShowShortcutsModal((prev) => !prev);
+      } else if (e.key === 'Escape') {
+        setShowConnectionModal(false);
+        setShowSettingsModal(false);
+        setShowShortcutsModal(false);
+        setSearchOpen(false);
+      }
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [
+    activePane,
+    activeConnection,
+    showLocalPreview,
+    showRemotePreview,
+    setSearchOpen,
+    setShowLocalPreview,
+    setShowRemotePreview,
+    refreshLocal,
+    refreshRemote,
+    setCommandPaletteOpen,
+    setFilePaletteOpen,
+  ]);
+
+  return (
+    <div className={`flex h-screen w-screen overflow-hidden bg-surface-0 theme-${theme}`}>
+      <Sidebar
+        onConnect={() => setShowConnectionModal(true)}
+        onSettings={() => setShowSettingsModal(true)}
+        onShortcuts={() => setShowShortcutsModal(true)}
+        onMigrate={() => setShowMigrationModal(true)}
+      />
+
+      {/* Main content area */}
+      <div className="flex flex-col flex-1 min-w-0 bg-[#001e2b]">
+        <Toolbar />
+        <QuickConnectBar />
+
+        {/* TabBar and Workspace Wrapper (Edge-to-Edge) */}
+        <div className="flex-1 flex flex-col min-h-0 bg-surface-0 overflow-hidden">
+          {/* TabBar: sits directly at the top inside the sheet */}
+          <TabBar />
+          {(() => {
+            if (activeTab?.type === 'macro-editor') {
+              return <MacroEditorTabPane key={activeTab.id} tab={activeTab} />;
+            }
+            if (activeTab?.type === 'macro-docs') {
+              return <MacroDocsTabPane key={activeTab.id} />;
+            }
+            if (activeTab?.type === 'plugin-panel') {
+              return <PluginPanelTabPane key={activeTab.id} tab={activeTab} />;
+            }
+            if (activeTab?.type === 'plugin-docs') {
+              return <PluginDocsTabPane key={activeTab.id} />;
+            }
+            return (() => {
+              const showBottom = showMessageLog || showTransferPanel;
+              if (showBottom) {
+                return (
+                  <SplitPane direction="vertical" initialSize={440} minSize={150}>
+                    <DualPaneView />
+                    <TransferPanel />
+                  </SplitPane>
+                );
+              }
+              return <DualPaneView />;
+            })();
+          })()}
+        </div>
+
+        {/* Status bar */}
+        <StatusBar />
+      </div>
+
+      {/* Connection modal */}
+      {showConnectionModal && (
+        <ConnectionModal onClose={() => setShowConnectionModal(false)} />
+      )}
+
+      {/* Onboarding info flow */}
+      <OnboardingModal />
+
+      {/* Master Password unlock prompt on startup */}
+      {isMasterSet && !isUnlocked && !checking && (
+        <MasterPasswordModal
+          isOpen={true}
+          onClose={() => {}} // Non-dismissible
+          mode="unlock"
+        />
+      )}
+
+      {/* Settings modal */}
+      {showSettingsModal && (
+        <SettingsModal onClose={() => setShowSettingsModal(false)} initialTab={settingsInitialTab as any} />
+      )}
+
+      {/* Keyboard Shortcuts modal */}
+      {showShortcutsModal && (
+        <ShortcutsModal onClose={() => setShowShortcutsModal(false)} />
+      )}
+
+      {/* Search Modal */}
+      {searchOpen && (
+        <SearchModal isOpen={searchOpen} onClose={() => setSearchOpen(false)} />
+      )}
+
+      {/* Command Palette Overlay */}
+      <CommandPalette />
+
+      {/* Migration Wizard Modal */}
+      {showMigrationModal && (
+        <MigrationWizardModal onClose={() => setShowMigrationModal(false)} />
+      )}
+
+      {/* Alert Modals Overlay */}
+      <AlertContainer />
+    </div>
+  );
+}

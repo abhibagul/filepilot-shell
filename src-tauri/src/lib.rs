@@ -1,0 +1,154 @@
+mod commands;
+mod state;
+pub mod logger;
+mod scheduler;
+
+use state::AppState;
+use tauri::Manager;
+use tracing_subscriber::EnvFilter;
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    // Initialize logging
+    tracing_subscriber::fmt()
+        .with_env_filter(
+            EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info")),
+        )
+        .init();
+
+    tauri::Builder::default()
+        .plugin(tauri_plugin_opener::init())
+        .manage(AppState::new())
+        .invoke_handler(tauri::generate_handler![
+            // Connection commands
+            commands::connection::connect_to_server,
+            commands::connection::test_connection,
+            commands::connection::disconnect_from_server,
+            commands::connection::get_connection_status,
+            commands::connection::log_frontend_msg,
+            // File operation commands
+            commands::file_ops::list_directory,
+            commands::file_ops::list_local_directory,
+            commands::file_ops::create_directory,
+            commands::file_ops::delete_entry,
+            commands::file_ops::rename_entry,
+            commands::file_ops::get_system_drives,
+            commands::file_ops::set_permissions,
+            commands::file_ops::read_file_content,
+            commands::file_ops::read_file_binary,
+            commands::file_ops::write_file_content,
+            commands::file_ops::get_file_metadata,
+            commands::file_ops::backup_revert_file,
+            commands::file_ops::search_files,
+            commands::file_ops::copy_local_files,
+            commands::file_ops::download_url_to_path,
+            // Transfer commands
+            commands::transfer::upload_file,
+            commands::transfer::download_file,
+            commands::transfer::migrate_folders,
+            commands::transfer::pause_transfer,
+            commands::transfer::resume_transfer,
+            commands::transfer::cancel_transfer,
+            commands::transfer::set_transfer_speed_limit,
+            commands::transfer::set_global_speed_limit,
+            commands::transfer::export_transfer_audit_log,
+            // Profile commands
+            commands::profiles::save_profile,
+            commands::profiles::list_profiles,
+            commands::profiles::delete_profile,
+            commands::profiles::update_profile,
+            commands::profiles::duplicate_profile,
+            // Security commands
+            commands::security::is_master_password_set,
+            commands::security::setup_master_password,
+            commands::security::unlock_credentials,
+            commands::security::lock_credentials,
+            commands::security::is_credentials_unlocked,
+            // Settings commands
+            commands::settings::get_app_info,
+            commands::settings::save_setting,
+            commands::settings::test_webhook_notification,
+            commands::settings::get_setting,
+            commands::settings::fetch_vault_profiles,
+            commands::settings::toggle_devtools,
+            // Queue XML commands
+            commands::queue::export_queue_to_xml,
+            commands::queue::import_queue_from_xml,
+            // Scheduler commands
+            commands::scheduler::list_sync_jobs,
+            commands::scheduler::create_sync_job,
+            commands::scheduler::delete_sync_job,
+            commands::scheduler::toggle_sync_job,
+            // Security sync commands
+            commands::security_sync::export_encrypted_profiles,
+            commands::security_sync::import_encrypted_profiles,
+            commands::ssh::execute_ssh_command,
+            commands::ssh::execute_ssh_terminal_command,
+            commands::ssh::get_ssh_history,
+            commands::git::get_git_status,
+            commands::crypto::encrypt_file,
+            commands::crypto::decrypt_file,
+            commands::sync::compare_directories,
+            commands::sync::get_unresolved_conflicts,
+            commands::sync::resolve_conflict,
+            commands::archive::compress_local,
+            commands::archive::decompress_local,
+            commands::archive::compress_remote,
+            commands::archive::decompress_remote,
+            commands::file_ops::search_file_contents,
+            // Plugin commands
+            commands::plugin::list_plugins,
+            commands::plugin::load_plugin_script,
+            commands::plugin::install_plugin,
+            commands::plugin::delete_plugin,
+            commands::plugin::toggle_plugin,
+            commands::plugin::respond_plugin_request,
+            commands::plugin::plugin_push_chunk,
+            commands::plugin::plugin_close_stream,
+            commands::plugin::select_and_install_plugin,
+        ])
+        .setup(|app| {
+            // Explicitly show and focus the main window
+            if let Some(window) = app.get_webview_window("main") {
+                let _ = window.show();
+                let _ = window.set_focus();
+                tracing::info!("Main window shown and focused");
+            } else {
+                tracing::error!("Failed to find main window!");
+            }
+
+            let app_handle = app.handle().clone();
+
+            // Set up Plugin Bridge
+            let bridge = std::sync::Arc::new(commands::plugin::TauriPluginBridge::new(app_handle.clone()));
+            filepilot_core::provider::plugin::set_plugin_bridge(bridge);
+
+            // Initialize database in background
+            tauri::async_runtime::spawn(async move {
+                let app_dir = app_handle
+                    .path()
+                    .app_data_dir()
+                    .expect("Failed to get app data dir");
+                let db_path = app_dir.join("filepilot.db");
+
+                match filepilot_core::db::init_db(&db_path).await {
+                    Ok(pool) => {
+                        let state = app_handle.state::<AppState>();
+                        state.set_db(pool).await;
+                        tracing::info!("Database initialized at {:?}", db_path);
+                        
+                        let state_clone = state.inner().clone();
+                        let handle_clone = app_handle.clone();
+                        crate::scheduler::start_scheduler(state_clone, handle_clone);
+                    }
+                    Err(e) => {
+                        tracing::error!("Failed to initialize database: {}", e);
+                    }
+                }
+            });
+
+            Ok(())
+        })
+        .run(tauri::generate_context!())
+        .expect("error while running tauri application");
+}

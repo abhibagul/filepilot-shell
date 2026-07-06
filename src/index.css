@@ -1,0 +1,379 @@
+@import url('https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700;800&family=Inter:wght@400;500;600;700&display=swap');
+@import "tailwindcss";
+
+/* ── FilePilot Design System ───────────────────────────────────────── */
+
+@theme {
+  /* Brand palette: Forest Green primary */
+  --color-brand-50: #f0fdf4;
+  --color-brand-100: #dcfce7;
+  --color-brand-200: #bbf7d0;
+  --color-brand-300: #00e660;
+  --color-brand-400: #00b857;
+  --color-brand-500: #00b857;
+  --color-brand-600: #00684a; /* MongoDB Forest Green */
+  --color-brand-700: #001e2b; /* MongoDB Dark Slate */
+
+  /* Surface colors (MongoDB High-Contrast Light Theme) */
+  --color-surface-0: #f9fbfb; /* Light grey/off-white backdrop */
+  --color-surface-1: #ffffff; /* Pure white pane background */
+  --color-surface-2: #f1f5f4; /* Light green-grey tabs and panel headers */
+  --color-surface-3: #ffffff; /* Pure white cards */
+  --color-surface-4: #e1f3ea; /* Selected row green-tint background */
+  --color-surface-hover: #f4f6f6; /* Subtle list item hover state */
+
+  /* Text (Dark Slate and Slate-grey contrast colors) */
+  --color-text-primary: #1c2d38; /* Deep charcoal dark slate primary text */
+  --color-text-secondary: #5c6c75; /* Slate secondary text */
+  --color-text-muted: #889aa3; /* Muted placeholder/inactive text */
+
+  /* Accent */
+  --color-accent-green: #00b857; /* MongoDB Leaf Green */
+  --color-accent-red: #ef4444; /* True warning red */
+  --color-accent-amber: #eab308;
+  --color-accent-cyan: #0891b2;
+
+  /* Border (Clean, warm gray-slate lines) */
+  --color-border: #d8e2e0; /* Clean light grey-slate border line */
+  --color-border-hover: #b2c2bf; /* Active hover border line */
+
+  /* Spacing */
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
+  --radius-xl: 20px;
+}
+
+:root {
+  --color-surface-0: #f9fbfb;
+  --color-surface-1: #ffffff;
+  --color-surface-2: #f1f5f4;
+  --color-surface-3: #ffffff;
+  --color-surface-4: #e1f3ea;
+  --color-surface-hover: #f4f6f6;
+
+  --color-text-primary: #1c2d38;
+  --color-text-secondary: #5c6c75;
+  --color-text-muted: #889aa3;
+
+  --color-border: #d8e2e0;
+  --color-border-hover: #b2c2bf;
+}
+
+[data-theme="dark"] {
+  --color-surface-0: #0d1216 !important;
+  --color-surface-1: #12191e !important;
+  --color-surface-2: #192229 !important;
+  --color-surface-3: #162026 !important;
+  --color-surface-4: #1c362b !important;
+  --color-surface-hover: #222f38 !important;
+
+  --color-text-primary: #f8fafc !important;
+  --color-text-secondary: #94a3b8 !important;
+  --color-text-muted: #64748b !important;
+
+  --color-border: #26333d !important;
+  --color-border-hover: #3b4e5c !important;
+}
+
+/* ── Base styles ───────────────────────────────────────────────────── */
+
+* {
+  box-sizing: border-box;
+}
+
+input, button, select, textarea {
+  font-family: inherit;
+}
+
+pre, code, kbd, .font-mono {
+  font-family: 'Fira Code', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace !important;
+}
+
+html, body, #root {
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+}
+
+body {
+  font-family: 'Outfit', 'Inter', 'Segoe UI', system-ui, -apple-system, sans-serif;
+  background: var(--color-surface-0);
+  color: var(--color-text-primary);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+/* ── Scrollbar styling ─────────────────────────────────────────────── */
+
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--color-border);
+  border-radius: 99px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--color-border-hover);
+}
+
+/* ── Selection ─────────────────────────────────────────────────────── */
+
+::selection {
+  background: var(--color-brand-600);
+  color: white;
+}
+
+/* ── Animations ────────────────────────────────────────────────────── */
+
+@keyframes fadeIn {
+  from { opacity: 0; transform: translateY(4px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes slideInRight {
+  from { opacity: 0; transform: translateX(8px); }
+  to { opacity: 1; transform: translateX(0); }
+}
+
+@keyframes pulse-subtle {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.7; }
+}
+
+.animate-fade-in {
+  animation: fadeIn 0.2s ease-out;
+}
+
+.animate-slide-in {
+  animation: slideInRight 0.15s ease-out;
+}
+
+/* ── Utility classes ───────────────────────────────────────────────── */
+
+.glass {
+  background: rgba(255, 255, 255, 0.7) !important;
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border: 1px solid var(--color-border) !important;
+}
+
+.glass-hover:hover {
+  background: rgba(255, 255, 255, 0.95) !important;
+  border-color: var(--color-border-hover) !important;
+}
+
+/* ── Sidebar MongoDB Theme Overrides ────────────────────────────────── */
+
+.sidebar-container {
+  background-color: #001e2b !important;
+  color: #f8fafc !important;
+  border-right: 1px solid rgba(255, 255, 255, 0.06) !important;
+  box-shadow: 4px 0 16px rgba(0, 0, 0, 0.15) !important;
+}
+
+/* Force light text elements inside sidebar */
+.sidebar-container .text-text-primary {
+  color: #ffffff !important;
+}
+
+.sidebar-container .text-text-secondary {
+  color: #889aa3 !important;
+}
+
+.sidebar-container .text-text-muted {
+  color: #00b857 !important; /* MongoDB Leaf Green */
+}
+
+.sidebar-container .border-border {
+  border-color: rgba(255, 255, 255, 0.06) !important;
+}
+
+.sidebar-container .hover\:bg-surface-hover:hover {
+  background-color: rgba(255, 255, 255, 0.04) !important;
+}
+
+.sidebar-container .bg-brand-600\/15 {
+  background-color: rgba(0, 184, 87, 0.08) !important;
+  border-color: rgba(0, 184, 87, 0.2) !important;
+}
+
+.sidebar-container .text-brand-400 {
+  color: #00b857 !important; /* MongoDB Leaf Green active highlight text */
+}
+
+.sidebar-container .bg-brand-600 {
+  background-color: #00b857 !important; /* MongoDB Leaf Green primary button */
+  color: #ffffff !important; /* White text for optimal contrast on #00b857 */
+  box-shadow: 0 4px 12px rgba(0, 184, 87, 0.15) !important;
+  font-weight: 700 !important;
+}
+
+.sidebar-container .bg-brand-600:hover {
+  background-color: #00a34c !important;
+  box-shadow: 0 6px 16px rgba(0, 184, 87, 0.25) !important;
+}
+
+.sidebar-container .bg-brand-700 {
+  background-color: #00b857 !important;
+}
+
+.sidebar-container .shadow-brand-600\/20 {
+  box-shadow: none !important;
+}
+
+.sidebar-container .hover\:text-text-primary:hover {
+  color: #ffffff !important;
+}
+
+.sidebar-container .hover\:bg-surface-3:hover {
+  background-color: rgba(255, 255, 255, 0.04) !important;
+}
+
+.draggable-row {
+  -webkit-user-drag: element !important;
+}
+
+/* ── Toast Animations ───────────────────────────────────────────────── */
+@keyframes slide-in-right {
+  from {
+    transform: translateX(100%);
+    opacity: 0;
+  }
+  to {
+    transform: translateX(0);
+    opacity: 1;
+  }
+}
+
+.animate-slide-in-right {
+  animation: slide-in-right 0.25s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+/* ── Global Dark Mode Overrides for Tailwind classes ────────────────── */
+[data-theme="dark"] .bg-white {
+  background-color: var(--color-surface-3) !important;
+}
+[data-theme="dark"] .bg-slate-50 {
+  background-color: var(--color-surface-0) !important;
+}
+[data-theme="dark"] .bg-slate-100 {
+  background-color: var(--color-surface-2) !important;
+}
+[data-theme="dark"] .bg-slate-900 {
+  background-color: var(--color-surface-2) !important;
+}
+[data-theme="dark"] .text-slate-900,
+[data-theme="dark"] .text-slate-800,
+[data-theme="dark"] .text-slate-700 {
+  color: var(--color-text-primary) !important;
+}
+[data-theme="dark"] .text-slate-500,
+[data-theme="dark"] .text-slate-400 {
+  color: var(--color-text-secondary) !important;
+}
+[data-theme="dark"] .border-slate-100,
+[data-theme="dark"] .border-slate-200,
+[data-theme="dark"] .border-slate-300 {
+  border-color: var(--color-border) !important;
+}
+[data-theme="dark"] .hover\:border-slate-350:hover,
+[data-theme="dark"] .hover\:border-slate-300:hover {
+  border-color: var(--color-border-hover) !important;
+}
+[data-theme="dark"] input,
+[data-theme="dark"] select,
+[data-theme="dark"] textarea {
+  background-color: var(--color-surface-1) !important;
+  color: var(--color-text-primary) !important;
+  border-color: var(--color-border) !important;
+}
+[data-theme="dark"] input::placeholder {
+  color: var(--color-text-muted) !important;
+}
+[data-theme="dark"] .shadow-inner-sm {
+  box-shadow: inset 0 2px 4px 0 rgba(0, 0, 0, 0.4) !important;
+}
+
+/* Developer Docs Custom Dark Mode Overrides */
+[data-theme="dark"] .bg-\[\#f8fafc\] {
+  background-color: var(--color-surface-0) !important;
+}
+[data-theme="dark"] .bg-slate-50\/50 {
+  background-color: rgba(13, 18, 22, 0.4) !important;
+}
+[data-theme="dark"] .bg-\[\#e6f8ee\] {
+  background-color: rgba(0, 184, 87, 0.08) !important;
+  border-color: rgba(0, 184, 87, 0.2) !important;
+}
+[data-theme="dark"] .bg-\[\#e6f8ee\] .text-slate-800,
+[data-theme="dark"] .bg-\[\#e6f8ee\] .text-slate-700 {
+  color: #34d399 !important;
+}
+[data-theme="dark"] .bg-\[\#e6f8ee\] code {
+  background-color: rgba(255, 255, 255, 0.05) !important;
+  color: #10b981 !important;
+}
+[data-theme="dark"] .bg-blue-50 {
+  background-color: rgba(14, 165, 233, 0.08) !important;
+  border-color: rgba(14, 165, 233, 0.2) !important;
+}
+[data-theme="dark"] .bg-blue-50 .text-blue-800,
+[data-theme="dark"] .bg-blue-50 .text-blue-700 {
+  color: #38bdf8 !important;
+}
+[data-theme="dark"] .bg-amber-50 {
+  background-color: rgba(245, 158, 11, 0.08) !important;
+  border-color: rgba(245, 158, 11, 0.2) !important;
+}
+[data-theme="dark"] .bg-amber-50 .text-amber-800,
+[data-theme="dark"] .bg-amber-50 .text-amber-700 {
+  color: #fbbf24 !important;
+}
+[data-theme="dark"] .bg-red-50 {
+  background-color: rgba(239, 68, 68, 0.08) !important;
+  border-color: rgba(239, 68, 68, 0.2) !important;
+}
+[data-theme="dark"] .bg-red-50 .text-red-800,
+[data-theme="dark"] .bg-red-50 .text-red-700 {
+  color: #f87171 !important;
+}
+[data-theme="dark"] pre.bg-slate-900 {
+  background-color: #0b0f17 !important;
+}
+[data-theme="dark"] .text-slate-650,
+[data-theme="dark"] .text-slate-600,
+[data-theme="dark"] .text-slate-550 {
+  color: var(--color-text-secondary) !important;
+}
+[data-theme="dark"] table.bg-white {
+  background-color: var(--color-surface-3) !important;
+}
+[data-theme="dark"] table tr.bg-slate-50 {
+  background-color: var(--color-surface-2) !important;
+}
+[data-theme="dark"] kbd.bg-slate-100 {
+  background-color: var(--color-surface-2) !important;
+  border-color: var(--color-border) !important;
+  color: var(--color-text-primary) !important;
+}
+[data-theme="dark"] code.bg-slate-100 {
+  background-color: var(--color-surface-2) !important;
+  border-color: var(--color-border) !important;
+  color: var(--color-text-primary) !important;
+}
+[data-theme="dark"] code.bg-white\/60 {
+  background-color: rgba(255, 255, 255, 0.05) !important;
+  color: #10b981 !important;
+}
+

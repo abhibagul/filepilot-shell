@@ -1,0 +1,93 @@
+import React, { useEffect, useRef } from 'react';
+import { listen } from '@tauri-apps/api/event';
+import { useLogStore, LogEntry } from '../../stores/logStore';
+
+export const MessageLogPanel: React.FC = () => {
+  const { logs, addLog, clearLogs } = useLogStore();
+  const bottomRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    let unlisten: (() => void) | null = null;
+
+    listen<LogEntry>('log-message', (event) => {
+      addLog(event.payload);
+    }).then((fn) => {
+      unlisten = fn;
+    });
+
+    return () => {
+      if (unlisten) unlisten();
+    };
+  }, [addLog]);
+
+  useEffect(() => {
+    if (bottomRef.current) {
+      bottomRef.current.scrollIntoView({ behavior: 'smooth' });
+    }
+  }, [logs]);
+
+  const getLevelClass = (level: LogEntry['level']) => {
+    switch (level) {
+      case 'status':
+        return 'text-cyan-400 border-cyan-500/20 bg-cyan-950/30';
+      case 'command':
+        return 'text-emerald-400 border-emerald-500/20 bg-emerald-950/30';
+      case 'response':
+        return 'text-slate-300 border-slate-700 bg-slate-900';
+      case 'error':
+        return 'text-red-400 border-red-500/20 bg-red-950/30';
+      default:
+        return 'text-slate-400 border-slate-800 bg-slate-950';
+    }
+  };
+
+  const getLevelPrefix = (level: LogEntry['level']) => {
+    switch (level) {
+      case 'status':
+        return 'STATUS';
+      case 'command':
+        return 'COMMAND';
+      case 'response':
+        return 'RESPONSE';
+      case 'error':
+        return 'ERROR';
+      default:
+        return 'LOG';
+    }
+  };
+
+  return (
+    <div className="flex flex-col h-full bg-[#001b26] text-xs font-mono overflow-hidden">
+      {/* Header */}
+      <div className="flex items-center justify-between px-4 py-2 bg-[#00141d] border-b border-white/5 shrink-0 select-none">
+        <span className="text-[9px] font-bold text-slate-400 uppercase tracking-widest">System Message Log</span>
+        <button
+          onClick={clearLogs}
+          className="text-slate-500 hover:text-white transition-colors text-[9px] uppercase font-bold tracking-wider cursor-pointer border-none bg-transparent"
+        >
+          Clear Log
+        </button>
+      </div>
+
+      {/* Console scroll area: edge-to-edge */}
+      <div className="flex-1 p-4 overflow-y-auto space-y-2 scrollbar-thin select-text text-left">
+        {logs.length === 0 ? (
+          <div className="text-slate-500 italic select-none text-[11px]">No active log messages. Connect to a server to see commands.</div>
+        ) : (
+          logs.map((log, index) => (
+            <div key={index} className="flex items-center gap-3.5 leading-relaxed text-[11px]">
+              <span className="text-slate-600 select-none font-bold text-[10px] shrink-0 font-mono">
+                [{new Date(log.timestamp).toLocaleTimeString()}]
+              </span>
+              <span className={`text-[8px] font-extrabold tracking-wider px-1.5 py-0.5 rounded border ${getLevelClass(log.level)} shrink-0`}>
+                {getLevelPrefix(log.level)}
+              </span>
+              <span className="text-slate-200 whitespace-pre-wrap font-mono flex-1">{log.message}</span>
+            </div>
+          ))
+        )}
+        <div ref={bottomRef} />
+      </div>
+    </div>
+  );
+};

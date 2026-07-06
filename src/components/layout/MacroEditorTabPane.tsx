@@ -1,0 +1,439 @@
+import { useState, useEffect, useRef } from 'react';
+import Editor from '@monaco-editor/react';
+import { Play, Save, FileCode, Terminal, HelpCircle, Columns, Rows } from 'lucide-react';
+import { useMacroStore, MacroScript } from '../../stores/macroStore';
+import { runMacroInSandbox } from '../../lib/macroSandbox';
+import { useFileSystemStore } from '../../stores/fileSystemStore';
+import { SplitPane } from './SplitPane';
+
+interface MacroEditorTabPaneProps {
+  tab: {
+    id: string;
+    macroScriptId?: string;
+  };
+}
+
+export function MacroEditorTabPane({ tab }: MacroEditorTabPaneProps) {
+  const {
+    scripts,
+    logs,
+    isRunning,
+    loadScripts,
+    saveScript,
+    setRunning,
+    addLog,
+    clearLogs,
+  } = useMacroStore();
+
+  const { addMacroDocsTab } = useFileSystemStore();
+
+  const [scriptName, setScriptName] = useState<string>('My Custom Macro');
+  const [code, setCode] = useState<string>('// Type your custom automation script here\nfp.log("Hello, FilePilot!");');
+  const [direction, setDirection] = useState<'horizontal' | 'vertical'>('horizontal');
+  const consoleBottomRef = useRef<HTMLDivElement>(null);
+  const editorRef = useRef<any>(null);
+  const completionsRef = useRef<any>(null);
+
+  // Clean up completions on unmount
+  useEffect(() => {
+    return () => {
+      if (completionsRef.current) {
+        completionsRef.current.dispose();
+      }
+    };
+  }, []);
+
+  const handleEditorDidMount = (editor: any, monaco: any) => {
+    editorRef.current = editor;
+
+    if (completionsRef.current) {
+      completionsRef.current.dispose();
+    }
+
+    completionsRef.current = monaco.languages.registerCompletionItemProvider('javascript', {
+      triggerCharacters: ['.'],
+      provideCompletionItems: (model: any, position: any) => {
+        // Get text up to the position to see if we typed "fp."
+        const textUntilPosition = model.getValueInRange({
+          startLineNumber: position.lineNumber,
+          startColumn: 1,
+          endLineNumber: position.lineNumber,
+          endColumn: position.column
+        });
+
+        // Check if it ends with "fp."
+        const isFpDot = textUntilPosition.endsWith('fp.');
+
+        const suggestions = [
+          {
+            label: 'list',
+            kind: monaco.languages.CompletionItemKind.Method,
+            insertText: 'list(${1:connectionId}, "${2:path}")',
+            insertTextRules: monaco.languages.CompletionItemInsertRule.InsertAsSnippet,
+            documentation: 'Lists all files and directories at the specified path.\nReturns an array of file entry objects.',
+            detail: 'fp.list(connId, path)'
+          },
+          {
+            label: 'copy',
+            kind: monaco.languages.CompletionItemKind.Method,
+            insertText: 'copy(${1:srcConnId}, "${2:srcPath}", ${3:destConnId}, "${4:destPath}")',
+            insertTextRules: monaco.languages.CompletionItemInsertRule.InsertAsSnippet,
+            documentation: "Copies a file or folder recursively using FilePilot's multi-cloud pipeline engine.",
+            detail: 'fp.copy(srcC, srcP, destC, destP)'
+          },
+          {
+            label: 'move',
+            kind: monaco.languages.CompletionItemKind.Method,
+            insertText: 'move(${1:srcConnId}, "${2:srcPath}", ${3:destConnId}, "${4:destPath}")',
+            insertTextRules: monaco.languages.CompletionItemInsertRule.InsertAsSnippet,
+            documentation: 'Moves a file or folder recursively (copies then deletes source).',
+            detail: 'fp.move(srcC, srcP, destC, destP)'
+          },
+          {
+            label: 'rename',
+            kind: monaco.languages.CompletionItemKind.Method,
+            insertText: 'rename(${1:connId}, "${2:oldPath}", "${3:newName}")',
+            insertTextRules: monaco.languages.CompletionItemInsertRule.InsertAsSnippet,
+            documentation: 'Renames a file or folder.',
+            detail: 'fp.rename(connId, oldPath, newName)'
+          },
+          {
+            label: 'delete',
+            kind: monaco.languages.CompletionItemKind.Method,
+            insertText: 'delete(${1:connId}, "${2:path}")',
+            insertTextRules: monaco.languages.CompletionItemInsertRule.InsertAsSnippet,
+            documentation: 'Deletes a file or directory recursively.',
+            detail: 'fp.delete(connId, path)'
+          },
+          {
+            label: 'notify',
+            kind: monaco.languages.CompletionItemKind.Method,
+            insertText: 'notify("${1:webhookUrl}", "${2:message}")',
+            insertTextRules: monaco.languages.CompletionItemInsertRule.InsertAsSnippet,
+            documentation: 'Fires a POST request payload to a Discord or Slack Webhook to alert system channels.',
+            detail: 'fp.notify(webhookUrl, message)'
+          },
+          {
+            label: 'log',
+            kind: monaco.languages.CompletionItemKind.Method,
+            insertText: 'log("${1:message}")',
+            insertTextRules: monaco.languages.CompletionItemInsertRule.InsertAsSnippet,
+            documentation: 'Appends a log line to the live terminal stdout stream.',
+            detail: 'fp.log(message)'
+          },
+          {
+            label: 'sleep',
+            kind: monaco.languages.CompletionItemKind.Method,
+            insertText: 'sleep(${1:milliseconds})',
+            insertTextRules: monaco.languages.CompletionItemInsertRule.InsertAsSnippet,
+            documentation: 'Pause script execution flow for the given duration.',
+            detail: 'fp.sleep(ms)'
+          }
+        ];
+
+        // If they typed "fp.", return just the methods (e.g. "list", "copy") to insert after the dot
+        if (isFpDot) {
+          return { suggestions };
+        }
+
+        // If they didn't type "fp." yet, suggest the full "fp.list", "fp.copy" etc.
+        const fullSuggestions = suggestions.map(s => ({
+          ...s,
+          label: `fp.${s.label}`,
+          insertText: `await fp.${s.insertText}`
+        }));
+
+        // Also suggest "fp" as a standalone object
+        fullSuggestions.unshift({
+          label: 'fp',
+          kind: monaco.languages.CompletionItemKind.Variable,
+          insertText: 'fp',
+          documentation: 'FilePilot Automation Global Helper Object',
+          detail: 'FilePilot Helper'
+        } as any);
+
+        return { suggestions: fullSuggestions };
+      }
+    });
+  };
+
+  const handleDragOver = (e: React.DragEvent) => {
+    e.preventDefault();
+    if (e.dataTransfer) {
+      e.dataTransfer.dropEffect = 'copy';
+    }
+  };
+
+  const handleDrop = (e: React.DragEvent) => {
+    e.preventDefault();
+    const text = e.dataTransfer.getData('text/plain') || '';
+    if (!text) return;
+
+    let insertText = text;
+    try {
+      const data = JSON.parse(text);
+      if (data && data.entry) {
+        const path = data.entry.path.replace(/\\/g, '\\\\');
+        const isDir = data.entry.entry_type === 'directory';
+        
+        let connId = 'null';
+        if (data.pane === 'remote') {
+          const currentTab = useFileSystemStore.getState().tabs.find(t => t.id === useFileSystemStore.getState().activeTabId);
+          const rawId = currentTab?.connectionId || '';
+          connId = rawId ? `'${rawId}'` : 'null';
+        }
+        
+        if (isDir) {
+          insertText = `await fp.list(${connId}, "${path}")`;
+        } else {
+          insertText = `"${path}"`;
+        }
+      }
+    } catch (_) {
+      // Normal plain text fallback
+    }
+
+    if (editorRef.current) {
+      const editor = editorRef.current;
+      const position = editor.getPosition();
+      if (position) {
+        editor.executeEdits('drag-drop', [{
+          range: {
+            startLineNumber: position.lineNumber,
+            startColumn: position.column,
+            endLineNumber: position.lineNumber,
+            endColumn: position.column
+          },
+          text: insertText,
+          forceMoveMarkers: true
+        }]);
+        editor.focus();
+      }
+    }
+  };
+
+  // Load scripts on mount
+  useEffect(() => {
+    loadScripts();
+  }, []);
+
+  // Update editor state based on the tab's macroScriptId
+  useEffect(() => {
+    if (tab.macroScriptId) {
+      const active = scripts.find(s => s.id === tab.macroScriptId);
+      if (active) {
+        setScriptName(active.name);
+        setCode(active.code);
+      }
+    }
+  }, [tab.macroScriptId, scripts]);
+
+  // Auto-scroll console logs
+  useEffect(() => {
+    consoleBottomRef.current?.scrollIntoView({ behavior: 'smooth' });
+  }, [logs]);
+
+  const handleRun = async () => {
+    if (isRunning) return;
+    setRunning(true);
+    addLog('--- Starting execution ---');
+    try {
+      await runMacroInSandbox(code);
+      addLog('--- Execution finished successfully ---');
+    } catch (err: any) {
+      addLog(`❌ Execution crashed: ${err.message || err}`);
+    } finally {
+      setRunning(false);
+    }
+  };
+
+  useEffect(() => {
+    const handleRunTrigger = (e: any) => {
+      if (tab.macroScriptId === e.detail.scriptId) {
+        handleRun();
+      }
+    };
+    window.addEventListener('run-macro', handleRunTrigger);
+    return () => {
+      window.removeEventListener('run-macro', handleRunTrigger);
+    };
+  }, [tab.macroScriptId, code, isRunning]);
+
+  const handleSave = () => {
+    if (!tab.macroScriptId) return;
+    const updatedScript: MacroScript = {
+      id: tab.macroScriptId,
+      name: scriptName,
+      code,
+    };
+    saveScript(updatedScript);
+    // Also update tab title dynamically
+    const store = useFileSystemStore.getState();
+    const currentTab = store.tabs.find(t => t.id === tab.id);
+    if (currentTab) {
+      currentTab.title = `Macro: ${scriptName}`;
+      // Trigger shallow store update to re-render tab bar
+      store.setActiveTabId(tab.id);
+    }
+    alert('Script saved successfully!');
+  };
+
+  return (
+    <div className="flex-1 min-h-0 bg-[#001e2b] animate-scale-in text-left">
+      <SplitPane direction={direction} initialSize={direction === 'horizontal' ? 70 : 450} minSize={150}>
+        
+        {/* Left panel: Code Editor */}
+        <div className="flex flex-col w-full h-full min-w-0">
+          {/* Toolbar */}
+          <div className="px-4 py-2 border-b border-[#113243] bg-[#001017]/30 flex flex-wrap items-center justify-between gap-3 shrink-0">
+            <div className="flex items-center gap-2 flex-1 min-w-[200px]">
+              <span className="text-[10px] font-black text-white uppercase tracking-wider flex items-center gap-1.5">
+                <FileCode className="w-4 h-4 text-[#00b857] animate-pulse" />
+                <span>Editing Macro Script</span>
+              </span>
+            </div>
+
+            <div className="flex items-center gap-2">
+              <input
+                type="text"
+                value={scriptName}
+                onChange={(e) => setScriptName(e.target.value)}
+                className="bg-[#001017] text-white text-[11px] rounded-lg px-2.5 py-1.5 border border-[#113243] focus:outline-none focus:border-[#00b857] min-w-[180px]"
+                placeholder="Macro Name"
+              />
+              <button
+                onClick={handleSave}
+                className="p-1.5 rounded-lg bg-[#001721] hover:bg-[#002a3a] text-slate-200 border border-[#113243] hover:border-brand-500/40 font-bold text-[10px] cursor-pointer flex items-center gap-1"
+              >
+                <Save size={11} className="text-brand-400" />
+                <span>Save Macro</span>
+              </button>
+              
+              <button
+                onClick={addMacroDocsTab}
+                className="p-1.5 rounded-lg bg-[#001721] hover:bg-[#002a3a] text-slate-200 border border-[#113243] hover:border-[#00b857]/40 font-bold text-[10px] cursor-pointer flex items-center gap-1"
+                title="Open API Documentation Tab"
+              >
+                <HelpCircle size={11} className="text-[#00b857]" />
+                <span>View Docs</span>
+              </button>
+
+              {/* Layout Switcher Buttons */}
+              <div className="flex items-center bg-[#001017] border border-[#113243] rounded-lg p-0.5 ml-1">
+                <button
+                  onClick={() => setDirection('horizontal')}
+                  className={`p-1 rounded transition-all cursor-pointer border-none bg-transparent flex items-center ${
+                    direction === 'horizontal' ? 'text-[#00b857] bg-[#001d2c]' : 'text-slate-400 hover:text-white'
+                  }`}
+                  title="Split Horizontally (Side-by-Side)"
+                >
+                  <Columns size={11} />
+                </button>
+                <button
+                  onClick={() => setDirection('vertical')}
+                  className={`p-1 rounded transition-all cursor-pointer border-none bg-transparent flex items-center ${
+                    direction === 'vertical' ? 'text-[#00b857] bg-[#001d2c]' : 'text-slate-400 hover:text-white'
+                  }`}
+                  title="Split Vertically (Stacked)"
+                >
+                  <Rows size={11} />
+                </button>
+              </div>
+            </div>
+          </div>
+
+          {/* Monaco code block */}
+          <div className="flex-1 min-h-0 bg-[#001721]" onDragOver={handleDragOver} onDrop={handleDrop}>
+            <Editor
+              height="100%"
+              defaultLanguage="javascript"
+              value={code}
+              theme="vs-dark"
+              onChange={(val) => setCode(val || '')}
+              onMount={handleEditorDidMount}
+              options={{
+                minimap: { enabled: false },
+                fontSize: 11.5,
+                fontFamily: 'Fira Code, Menlo, Monaco, Consolas, Courier New, monospace',
+                lineNumbersMinChars: 3,
+                automaticLayout: true,
+                scrollbar: {
+                  vertical: 'visible',
+                  horizontal: 'visible',
+                },
+              }}
+            />
+          </div>
+
+          {/* Run bar */}
+          <div className="p-3 border-t border-[#113243] bg-[#001017]/40 flex items-center justify-between shrink-0">
+            <div className="flex items-center gap-1.5 text-[10px] text-slate-400">
+              <HelpCircle size={12} className="text-cyan-405" />
+              <span>Uses global variable <code>fp</code> (e.g. <code>await fp.list(null, '/')</code>).</span>
+            </div>
+            <button
+              onClick={handleRun}
+              disabled={isRunning}
+              className={`px-4 py-1.5 rounded-lg font-black border-none cursor-pointer flex items-center gap-1.5 transition-all text-xs active:scale-98
+                ${isRunning 
+                  ? 'bg-slate-700 text-slate-550 cursor-not-allowed opacity-50' 
+                  : 'bg-[#00b857] text-white hover:bg-[#00a34b] hover:shadow-[0_0_15px_rgba(0,184,87,0.4)]'
+                }`}
+            >
+              <Play size={12} className={isRunning ? 'animate-spin' : ''} />
+              <span>{isRunning ? 'Running Script...' : 'Run Script'}</span>
+            </button>
+          </div>
+        </div>
+
+        {/* Right panel: Terminal Logs Console */}
+        <div className="flex flex-col w-full h-full min-w-0 bg-[#001017]">
+          {/* Header */}
+          <div className="px-4 py-2.5 border-b border-[#113243] bg-[#001721] flex items-center justify-between shrink-0">
+            <div className="flex items-center gap-1.5">
+              <Terminal size={13} className="text-[#00b857]" />
+              <span className="text-[10px] font-black text-white uppercase tracking-wider">Console Log Output</span>
+            </div>
+            <button
+              onClick={clearLogs}
+              className="text-[9px] font-bold text-slate-400 hover:text-white bg-transparent border-none cursor-pointer"
+            >
+              Clear
+            </button>
+          </div>
+
+          {/* Logs List */}
+          <div className="flex-1 overflow-y-auto p-3 font-mono text-[10px] space-y-1 scrollbar-thin scrollbar-thumb-[#113243]">
+            {logs.length === 0 ? (
+              <div className="h-full flex flex-col items-center justify-center text-slate-650 gap-1.5">
+                <Terminal size={18} className="opacity-25" />
+                <span className="text-[9px] italic">Console feed is empty</span>
+              </div>
+            ) : (
+              logs.map((log, i) => (
+                <div 
+                  key={i} 
+                  className={`leading-relaxed whitespace-pre-wrap ${
+                    log.includes('❌') 
+                      ? 'text-red-400' 
+                      : log.includes('⚠️') 
+                        ? 'text-yellow-400' 
+                        : log.includes('✅') 
+                          ? 'text-green-400'
+                          : log.includes('[SCRIPT]')
+                            ? 'text-slate-200'
+                            : 'text-slate-455'
+                  }`}
+                >
+                  {log}
+                </div>
+              ))
+            )}
+            <div ref={consoleBottomRef} />
+          </div>
+        </div>
+
+      </SplitPane>
+    </div>
+  );
+}

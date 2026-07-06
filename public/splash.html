@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>FilePilot</title>
+  <style>
+    body {
+      margin: 0;
+      padding: 0;
+      background-color: #001721;
+      color: #ffffff;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      height: 100vh;
+      overflow: hidden;
+      user-select: none;
+    }
+
+    .logo-container {
+      position: relative;
+      margin-bottom: 1.5rem;
+    }
+
+    .logo {
+      width: 100px;
+      height: 100px;
+      object-fit: contain;
+      animation: pulse 2.5s infinite ease-in-out;
+    }
+
+    @keyframes pulse {
+      0%, 100% {
+        transform: scale(1);
+        filter: drop-shadow(0 0 10px rgba(0, 184, 87, 0.2));
+      }
+      50% {
+        transform: scale(1.05);
+        filter: drop-shadow(0 0 25px rgba(0, 184, 87, 0.6));
+      }
+    }
+
+    .title {
+      font-size: 1.6rem;
+      font-weight: 800;
+      letter-spacing: -0.025em;
+      margin: 0;
+      background: linear-gradient(135deg, #ffffff 30%, #00b857 100%);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+    }
+
+    .subtitle {
+      font-size: 0.75rem;
+      color: #64748b;
+      margin-top: 0.25rem;
+      margin-bottom: 2rem;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.12em;
+    }
+
+    .progress-container {
+      width: 280px;
+      height: 6px;
+      background-color: #002230;
+      border-radius: 9999px;
+      overflow: hidden;
+      position: relative;
+      box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.3);
+    }
+
+    .progress-bar {
+      height: 100%;
+      width: 0%;
+      background: linear-gradient(90deg, #00b857 0%, #00e06c 100%);
+      box-shadow: 0 0 10px #00b857;
+      border-radius: 9999px;
+      transition: width 0.3s ease-out;
+    }
+
+    .status-text {
+      font-size: 0.65rem;
+      color: #94a3b8;
+      margin-top: 0.75rem;
+      font-family: monospace;
+      text-align: center;
+      width: 280px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+  </style>
+</head>
+<body>
+  <div class="logo-container">
+    <img src="filepiloticobg.png" alt="FilePilot" class="logo" />
+  </div>
+  <h2 class="title">FilePilot</h2>
+  <div class="subtitle">FTP Client v0.1.0</div>
+
+  <div class="progress-container">
+    <div id="progress" class="progress-bar"></div>
+  </div>
+  <div id="status" class="status-text">Initializing dependencies...</div>
+
+  <script>
+    const progressEl = document.getElementById('progress');
+    const statusEl = document.getElementById('status');
+
+    // Simulate standard boot milestones
+    const milestones = [
+      { percent: 10, text: 'Loading native configuration...' },
+      { percent: 25, text: 'Resolving database connections...' },
+      { percent: 45, text: 'Loading profile synchronization metadata...' },
+      { percent: 65, text: 'Initializing external KMS adapters...' },
+      { percent: 85, text: 'Loading extensions and macros...' },
+      { percent: 95, text: 'Starting secure user session...' },
+      { percent: 100, text: 'Ready' }
+    ];
+
+    let currentStep = 0;
+    function runMilestones() {
+      if (currentStep < milestones.length) {
+        const milestone = milestones[currentStep];
+        progressEl.style.width = `${milestone.percent}%`;
+        statusEl.textContent = milestone.text;
+        
+        currentStep++;
+        const nextDelay = currentStep === milestones.length - 1 ? 400 : 250;
+        setTimeout(runMilestones, nextDelay);
+      }
+    }
+
+    setTimeout(runMilestones, 150);
+  </script>
+</body>
+</html>

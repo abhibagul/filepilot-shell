@@ -1,0 +1,8 @@
+[build]
+# Use single-threaded compilation to reduce Windows Defender
+# file-locking race conditions on build artifacts (os error 32).
+jobs = 1
+
+# Disable incremental compilation — Cargo's incremental cleanup
+# tries to remove old .o files which Windows Defender may be scanning.
+incremental = false
