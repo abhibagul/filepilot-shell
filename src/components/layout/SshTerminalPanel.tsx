@@ -14,16 +14,41 @@ import {
   Plus,
   X,
   Play,
-  Settings,
   Monitor,
   Terminal as TermIcon,
   Folder as FolderIcon,
   File as FileIcon,
   Zap,
   Download,
-  Check,
-  FileCode
+  FileCode,
+  Pin,
+  PinOff
 } from 'lucide-react';
+
+import 'xterm/css/xterm.css';
+
+const encryptText = (text: string, key: string = 'filepilot_ssh_history_secret') => {
+  let result = '';
+  for (let i = 0; i < text.length; i++) {
+    const charCode = text.charCodeAt(i) ^ key.charCodeAt(i % key.length);
+    result += String.fromCharCode(charCode);
+  }
+  return btoa(result);
+};
+
+const decryptText = (encrypted: string, key: string = 'filepilot_ssh_history_secret') => {
+  try {
+    const decoded = atob(encrypted);
+    let result = '';
+    for (let i = 0; i < decoded.length; i++) {
+      const charCode = decoded.charCodeAt(i) ^ key.charCodeAt(i % key.length);
+      result += String.fromCharCode(charCode);
+    }
+    return result;
+  } catch {
+    return '';
+  }
+};
 
 import 'xterm/css/xterm.css';
 
@@ -273,6 +298,45 @@ export function SshTerminalPanel() {
 
   const [sidebarTab, setSidebarTab] = useState<'macros' | 'history'>('macros');
   const [sidebarWidth, setSidebarWidth] = useState(224);
+
+  // Pinned commands state (loaded and decrypted from local storage)
+  const [pinnedCommands, setPinnedCommands] = useState<string[]>(() => {
+    const saved = localStorage.getItem('filepilot_ssh_pinned');
+    if (saved) {
+      try {
+        const parsed: string[] = JSON.parse(saved);
+        return parsed.map((p) => decryptText(p)).filter(Boolean);
+      } catch {
+        return [];
+      }
+    }
+    return [];
+  });
+
+  const togglePinCommand = (cmd: string) => {
+    setPinnedCommands((prev) => {
+      const updated = prev.includes(cmd) ? prev.filter((c) => c !== cmd) : [...prev, cmd];
+      const encrypted = updated.map((c) => encryptText(c));
+      localStorage.setItem('filepilot_ssh_pinned', JSON.stringify(encrypted));
+      return updated;
+    });
+  };
+
+  // Execution Confirmation & Right-click Context Menu states
+  const [confirmCommand, setConfirmCommand] = useState<string | null>(null);
+  const [macroContextMenu, setMacroContextMenu] = useState<{
+    x: number;
+    y: number;
+    macro: MacroSnippet;
+  } | null>(null);
+
+  useEffect(() => {
+    const handleCloseMenu = () => {
+      setMacroContextMenu(null);
+    };
+    window.addEventListener('click', handleCloseMenu);
+    return () => window.removeEventListener('click', handleCloseMenu);
+  }, []);
 
   // Editing tab name state
   const [editingTabId, setEditingTabId] = useState<string | null>(null);
@@ -675,10 +739,6 @@ export function SshTerminalPanel() {
 
   // Custom Macro creation and deletion helpers
   const [macros, setMacros] = useState<MacroSnippet[]>([]);
-  const [editingMacros, setEditingMacros] = useState(false);
-  const [newMacroLabel, setNewMacroLabel] = useState('');
-  const [newMacroCmd, setNewMacroCmd] = useState('');
-  const [newMacroCat, setNewMacroCat] = useState('Custom');
 
   // Reload macros list from localStorage whenever sidebar tab is displayed or macros are updated
   useEffect(() => {
@@ -700,25 +760,23 @@ export function SshTerminalPanel() {
       setMacros(DEFAULT_MACROS);
       localStorage.setItem('filepilot_ssh_macros', JSON.stringify(DEFAULT_MACROS));
     }
-  }, [sidebarTab, editingMacros, activeTabId]);
+  }, [sidebarTab, activeTabId]);
 
-  const handleAddMacro = () => {
-    if (!newMacroLabel.trim() || !newMacroCmd.trim()) return;
+  const handleDuplicateMacro = (macro: MacroSnippet) => {
     const newItem: MacroSnippet = {
       id: crypto.randomUUID(),
-      label: newMacroLabel.trim(),
-      command: newMacroCmd,
-      category: newMacroCat,
+      label: `${macro.label} - Copy`,
+      command: macro.command,
+      category: macro.category,
     };
     const updated = [...macros, newItem];
     setMacros(updated);
     localStorage.setItem('filepilot_ssh_macros', JSON.stringify(updated));
-    setNewMacroLabel('');
-    setNewMacroCmd('');
   };
 
-  const handleDeleteMacro = (idxToDelete: number) => {
-    const updated = macros.filter((_, idx) => idx !== idxToDelete);
+  const handleDeleteMacroById = (id?: string) => {
+    if (!id) return;
+    const updated = macros.filter((m) => m.id !== id);
     setMacros(updated);
     localStorage.setItem('filepilot_ssh_macros', JSON.stringify(updated));
   };
@@ -1525,7 +1583,6 @@ export function SshTerminalPanel() {
               <button
                 onClick={() => {
                   setSidebarTab('macros');
-                  setEditingMacros(false);
                 }}
                 className={`flex-1 py-2 text-[9px] font-extrabold uppercase tracking-wider text-center cursor-pointer border-none bg-transparent transition-all ${
                   sidebarTab === 'macros' 
@@ -1538,7 +1595,6 @@ export function SshTerminalPanel() {
               <button
                 onClick={() => {
                   setSidebarTab('history');
-                  setEditingMacros(false);
                 }}
                 className={`flex-1 py-2 text-[9px] font-extrabold uppercase tracking-wider text-center cursor-pointer border-none bg-transparent transition-all ${
                   sidebarTab === 'history' 
@@ -1552,137 +1608,52 @@ export function SshTerminalPanel() {
 
             {/* Panel Content */}
             {sidebarTab === 'macros' ? (
-              editingMacros ? (
-                /* Manage macros view */
-                <div className="flex-1 flex flex-col min-h-0 bg-[#00121a]">
-                  <div className="px-3.5 py-2.5 border-b border-slate-800/80 text-[10px] font-extrabold uppercase text-slate-400 tracking-wider flex items-center justify-between">
-                    <span>Manage Macros</span>
-                    <button
-                      onClick={() => setEditingMacros(false)}
-                      className="p-1 rounded hover:bg-slate-800 text-[#00b857] border-none bg-transparent cursor-pointer"
-                      title="Back to Macros list"
-                    >
-                      <Check size={11} />
-                    </button>
-                  </div>
+              /* Run macros list view */
+              <div className="flex-1 flex flex-col min-h-0 bg-[#00121a]">
+                <div className="px-3.5 py-2.5 border-b border-slate-800/80 text-[10px] font-extrabold uppercase text-slate-400 tracking-wider flex items-center justify-between">
+                  <span>Quick Macros</span>
+                  <button
+                    onClick={() => useFileSystemStore.getState().addSshMacroEditorTab('', 'New Macro')}
+                    className="p-1 rounded hover:bg-slate-800 text-slate-500 hover:text-white border-none bg-transparent cursor-pointer flex items-center justify-center transition-all"
+                    title="Create new macro in Code Editor Tab"
+                  >
+                    <Plus size={12} />
+                  </button>
+                </div>
 
-                  <div className="flex-1 overflow-y-auto p-3 space-y-3.5 scrollbar-thin">
-                    {/* Add Custom Macro Form */}
-                    <div className="space-y-2 bg-[#001e2b]/50 p-2.5 rounded-lg border border-slate-800">
-                      <span className="text-[8.5px] font-extrabold text-[#00b857] uppercase tracking-wider block">Add Custom Macro</span>
-                      <div className="space-y-1.5">
-                        <input
-                          type="text"
-                          value={newMacroLabel}
-                          onChange={(e) => setNewMacroLabel(e.target.value)}
-                          className="w-full px-2 py-1 bg-[#001721] border border-slate-800 focus:border-[#00b857] rounded text-[9.5px] text-slate-200 focus:outline-none"
-                          placeholder="Macro Label (e.g. Git Status)"
-                        />
-                        <textarea
-                          value={newMacroCmd}
-                          onChange={(e) => setNewMacroCmd(e.target.value)}
-                          rows={2}
-                          className="w-full px-2 py-1 bg-[#001721] border border-slate-800 focus:border-[#00b857] rounded text-[9.5px] text-slate-200 focus:outline-none font-mono resize-none"
-                          placeholder="Commands (multi-line supported)"
-                        />
-                        <div className="flex gap-1.5 items-center">
-                          <select
-                            value={newMacroCat}
-                            onChange={(e) => setNewMacroCat(e.target.value)}
-                            className="flex-1 px-1.5 py-0.5 bg-[#001721] border border-slate-800 rounded text-[9px] text-slate-350 focus:outline-none cursor-pointer"
-                          >
-                            <option value="Custom">Custom</option>
-                            <option value="Monitor">Monitor</option>
-                            <option value="Network">Network</option>
-                            <option value="Admin">Admin</option>
-                          </select>
-                          <button
-                            onClick={handleAddMacro}
-                            className="px-2.5 py-1 bg-[#00b857] hover:bg-[#009b46] text-white text-[9px] font-bold rounded cursor-pointer border-none uppercase transition-all"
-                          >
-                            Add
-                          </button>
+                <div className="flex-1 overflow-y-auto p-2 space-y-3.5 scrollbar-thin">
+                  {Array.from(new Set(macros.map((m) => m.category || 'Custom'))).map((cat) => {
+                    const list = macros.filter((m) => m.category === cat);
+                    if (list.length === 0) return null;
+                    return (
+                      <div key={cat} className="space-y-1.5">
+                        <span className="text-[8.5px] font-extrabold text-slate-500 uppercase tracking-widest pl-1">{cat}</span>
+                        <div className="flex flex-col gap-1">
+                          {list.map((m, idx) => (
+                            <button
+                              key={idx}
+                              onClick={() => setConfirmCommand(m.command)}
+                              onContextMenu={(e) => {
+                                e.preventDefault();
+                                setMacroContextMenu({
+                                  x: e.clientX,
+                                  y: e.clientY,
+                                  macro: m
+                                });
+                              }}
+                              className="w-full text-left px-2 py-1.5 bg-[#001e2b] hover:bg-[#00b857]/10 border border-slate-800 hover:border-[#00b857]/30 rounded-lg text-slate-350 hover:text-[#00b857] transition-all font-semibold text-[9.5px] truncate cursor-pointer flex items-center gap-1 group relative"
+                              title={`Click to run, right-click to edit/delete: ${m.command}`}
+                            >
+                              <Play size={7} className="text-slate-600 group-hover:text-[#00b857]" />
+                              <span className="truncate flex-1">{m.label}</span>
+                            </button>
+                          ))}
                         </div>
                       </div>
-                    </div>
-                    <button
-                      onClick={() => useFileSystemStore.getState().addSshMacroEditorTab('', 'New Macro')}
-                      className="w-full py-1.5 bg-[#00b857]/15 hover:bg-[#00b857]/25 text-[#00b857] hover:text-white border border-[#00b857]/30 transition-all font-bold text-[9px] uppercase rounded-lg cursor-pointer flex items-center justify-center gap-1.5"
-                    >
-                      <FileCode size={11} />
-                      <span>Create in Code Editor Tab</span>
-                    </button>
-
-                    {/* Manage List */}
-                    <div className="space-y-1.5">
-                      <span className="text-[8.5px] font-extrabold text-slate-500 uppercase tracking-widest block pl-1">Existing Macros</span>
-                      <div className="flex flex-col gap-1.5 max-h-64 overflow-y-auto scrollbar-thin">
-                        {macros.map((m, idx) => (
-                          <div key={idx} className="flex items-center justify-between p-2 bg-[#001e2b] border border-slate-800 rounded-lg group">
-                            <div className="flex flex-col min-w-0 pr-1">
-                              <span className="text-[9.5px] font-bold text-slate-300 truncate">{m.label}</span>
-                              <span className="text-[8px] font-mono text-slate-500 truncate">{m.command}</span>
-                            </div>
-                            <div className="flex items-center gap-1 shrink-0">
-                              <button
-                                onClick={() => useFileSystemStore.getState().addSshMacroEditorTab(m.id || '', m.label)}
-                                className="p-1 rounded hover:bg-slate-800 text-slate-500 hover:text-white border-none bg-transparent cursor-pointer opacity-60 group-hover:opacity-100 transition-opacity"
-                                title="Open in Code Editor Tab"
-                              >
-                                <FileCode size={10} />
-                              </button>
-                              <button
-                                onClick={() => handleDeleteMacro(idx)}
-                                className="p-1 rounded hover:bg-slate-800 text-slate-500 hover:text-red-400 border-none bg-transparent cursor-pointer opacity-60 group-hover:opacity-100 transition-opacity"
-                                title="Delete Macro"
-                              >
-                                <Trash2 size={10} />
-                              </button>
-                            </div>
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-                  </div>
+                    );
+                  })}
                 </div>
-              ) : (
-                /* Run macros list view */
-                <div className="flex-1 flex flex-col min-h-0 bg-[#00121a]">
-                  <div className="px-3.5 py-2.5 border-b border-slate-800/80 text-[10px] font-extrabold uppercase text-slate-400 tracking-wider flex items-center justify-between">
-                    <span>Quick Macros</span>
-                    <Settings
-                      size={12}
-                      className="text-slate-500 hover:text-white cursor-pointer"
-                      onClick={() => setEditingMacros(true)}
-                    />
-                  </div>
-
-                  <div className="flex-1 overflow-y-auto p-2 space-y-3.5 scrollbar-thin">
-                    {Array.from(new Set(macros.map((m) => m.category || 'Custom'))).map((cat) => {
-                      const list = macros.filter((m) => m.category === cat);
-                      if (list.length === 0) return null;
-                      return (
-                        <div key={cat} className="space-y-1.5">
-                          <span className="text-[8.5px] font-extrabold text-slate-500 uppercase tracking-widest pl-1">{cat}</span>
-                          <div className="flex flex-col gap-1">
-                            {list.map((m, idx) => (
-                              <button
-                                key={idx}
-                                onClick={() => runMacro(m.command)}
-                                className="w-full text-left px-2 py-1.5 bg-[#001e2b] hover:bg-[#00b857]/10 border border-slate-800 hover:border-[#00b857]/30 rounded-lg text-slate-300 hover:text-[#00b857] transition-all font-semibold text-[9.5px] truncate cursor-pointer flex items-center gap-1 group"
-                                title={`Click to execute: ${m.command}`}
-                              >
-                                <Play size={8} className="text-slate-500 group-hover:text-[#00b857] transition-colors" />
-                                <span className="truncate flex-1">{m.label}</span>
-                              </button>
-                            ))}
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                </div>
-              )
+              </div>
             ) : (
               /* History view */
               <div className="flex-1 flex flex-col min-h-0 bg-[#00121a]">
@@ -1700,33 +1671,178 @@ export function SshTerminalPanel() {
                   </button>
                 </div>
 
-                <div className="flex-1 overflow-y-auto p-2 space-y-1 scrollbar-thin">
-                  {commandHistory.length === 0 ? (
-                    <div className="text-center py-8 text-[9.5px] text-slate-500 italic">No typed history yet</div>
-                  ) : (
-                    commandHistory.map((item, idx) => (
-                      <button
-                        key={idx}
-                        onClick={() => runMacro(item.command)}
-                        className="w-full text-left px-2.5 py-1.5 bg-[#001e2b]/50 hover:bg-[#00b857]/10 border border-slate-800/50 hover:border-[#00b857]/30 rounded-lg text-slate-350 hover:text-[#00b857] transition-all font-mono text-[9px] truncate cursor-pointer flex items-center justify-between group"
-                        title={`Click to execute: ${item.command}`}
-                      >
-                        <div className="flex items-center gap-1 min-w-0 flex-1 truncate">
-                          <Play size={7} className="text-slate-600 group-hover:text-[#00b857]" />
-                          <span className="truncate">{item.command}</span>
-                        </div>
-                        <span className="text-[7.5px] text-slate-500 font-sans group-hover:text-slate-400 pl-1 shrink-0">
-                          {new Date(item.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}
-                        </span>
-                      </button>
-                    ))
+                <div className="flex-1 overflow-y-auto p-2 space-y-2.5 scrollbar-thin">
+                  {/* Pinned Commands Section */}
+                  {pinnedCommands.length > 0 && (
+                    <div className="space-y-1">
+                      <span className="text-[8px] font-extrabold text-amber-500 uppercase tracking-widest pl-1 flex items-center gap-1">
+                        <Pin size={8} /> Pinned Commands
+                      </span>
+                      <div className="flex flex-col gap-1">
+                        {pinnedCommands.map((cmd, idx) => (
+                          <div key={`pinned-${idx}`} className="w-full bg-[#001e2b]/60 border border-amber-900/35 hover:border-[#00b857]/30 rounded-lg text-slate-350 hover:text-[#00b857] transition-all font-mono text-[9px] truncate flex items-center justify-between group pl-2.5 pr-1.5 py-1">
+                            <button
+                              onClick={() => setConfirmCommand(cmd)}
+                              className="flex items-center gap-1.5 min-w-0 flex-1 truncate text-left border-none bg-transparent cursor-pointer text-slate-300 hover:text-[#00b857]"
+                              title={`Click to execute: ${cmd}`}
+                            >
+                              <Play size={7} className="text-amber-500 group-hover:text-[#00b857]" />
+                              <span className="truncate">{cmd}</span>
+                            </button>
+                            <button
+                              onClick={() => togglePinCommand(cmd)}
+                              className="p-0.5 rounded hover:bg-slate-800 text-amber-500 hover:text-amber-400 border-none bg-transparent cursor-pointer shrink-0 ml-1 opacity-80 group-hover:opacity-100 transition-opacity"
+                              title="Unpin Command"
+                            >
+                              <PinOff size={10} />
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
                   )}
+
+                  {/* Recent Commands Section */}
+                  <div className="space-y-1">
+                    <span className="text-[8px] font-extrabold text-slate-500 uppercase tracking-widest pl-1">
+                      Recent Commands
+                    </span>
+                    {commandHistory.length === 0 ? (
+                      <div className="text-center py-8 text-[9.5px] text-slate-500 italic">No typed history yet</div>
+                    ) : (
+                      <div className="flex flex-col gap-1">
+                        {commandHistory.map((item, idx) => {
+                          const isPinned = pinnedCommands.includes(item.command);
+                          return (
+                            <div
+                              key={idx}
+                              className="w-full bg-[#001e2b]/50 hover:bg-[#00b857]/10 border border-slate-800/50 hover:border-[#00b857]/30 rounded-lg text-slate-350 hover:text-[#00b857] transition-all font-mono text-[9px] truncate flex items-center justify-between group pl-2.5 pr-1.5 py-1"
+                            >
+                              <button
+                                onClick={() => setConfirmCommand(item.command)}
+                                className="flex items-center gap-1.5 min-w-0 flex-1 truncate text-left border-none bg-transparent cursor-pointer text-slate-350 hover:text-[#00b857]"
+                                title={`Click to execute: ${item.command}`}
+                              >
+                                <Play size={7} className="text-slate-600 group-hover:text-[#00b857]" />
+                                <span className="truncate">{item.command}</span>
+                              </button>
+                              <div className="flex items-center gap-1 shrink-0 ml-1">
+                                <span className="text-[7.5px] text-slate-500 font-sans group-hover:text-slate-400 pl-1 shrink-0">
+                                  {new Date(item.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}
+                                </span>
+                                <button
+                                  onClick={() => togglePinCommand(item.command)}
+                                  className={`p-0.5 rounded hover:bg-slate-800 border-none bg-transparent cursor-pointer shrink-0 transition-opacity ${
+                                    isPinned ? 'text-amber-500 opacity-100' : 'text-slate-650 hover:text-amber-500 opacity-0 group-hover:opacity-100'
+                                  }`}
+                                  title={isPinned ? 'Unpin Command' : 'Pin Command'}
+                                >
+                                  {isPinned ? <PinOff size={10} /> : <Pin size={10} />}
+                                </button>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
                 </div>
               </div>
             )}
           </div>
         )}
       </div>
+
+      {/* Custom Context Menu for Sidebar Macros */}
+      {macroContextMenu && (
+        <div 
+          className="fixed z-50 bg-[#001721] border border-slate-800 rounded-md shadow-[0_4px_25px_rgba(0,0,0,0.5)] py-1 w-32 font-sans select-none text-[9.5px]"
+          style={{ top: macroContextMenu.y, left: macroContextMenu.x }}
+          onClick={(e) => e.stopPropagation()}
+        >
+          <button
+            onClick={() => {
+              setConfirmCommand(macroContextMenu.macro.command);
+              setMacroContextMenu(null);
+            }}
+            className="w-full text-left px-3 py-1.5 hover:bg-[#00b857]/15 hover:text-[#00b857] text-slate-200 border-none bg-transparent cursor-pointer transition-all flex items-center gap-1.5"
+          >
+            <Play size={10} /> Run Macro
+          </button>
+          <button
+            onClick={() => {
+              useFileSystemStore.getState().addSshMacroEditorTab(macroContextMenu.macro.id || '', macroContextMenu.macro.label);
+              setMacroContextMenu(null);
+            }}
+            className="w-full text-left px-3 py-1.5 hover:bg-[#00b857]/15 hover:text-[#00b857] text-slate-200 border-none bg-transparent cursor-pointer transition-all flex items-center gap-1.5"
+          >
+            <FileCode size={10} /> Edit Macro
+          </button>
+          <button
+            onClick={() => {
+              handleDuplicateMacro(macroContextMenu.macro);
+              setMacroContextMenu(null);
+            }}
+            className="w-full text-left px-3 py-1.5 hover:bg-[#00b857]/15 hover:text-[#00b857] text-slate-200 border-none bg-transparent cursor-pointer transition-all flex items-center gap-1.5"
+          >
+            <Plus size={10} /> Duplicate
+          </button>
+          <div className="border-t border-slate-800/80 my-1" />
+          <button
+            onClick={() => {
+              handleDeleteMacroById(macroContextMenu.macro.id);
+              setMacroContextMenu(null);
+            }}
+            className="w-full text-left px-3 py-1.5 hover:bg-red-950/30 hover:text-red-400 text-slate-400 border-none bg-transparent cursor-pointer transition-all flex items-center gap-1.5"
+          >
+            <Trash2 size={10} /> Delete
+          </button>
+        </div>
+      )}
+
+      {/* Interactive Command Execution Confirmation Dialog */}
+      {confirmCommand && (
+        <div className="fixed inset-0 bg-black/60 backdrop-blur-sm z-50 flex items-center justify-center p-4 select-none">
+          <div className="bg-[#001721] border border-slate-800 rounded-lg max-w-sm w-full p-4 shadow-2xl animate-scale-in">
+            <h4 className="text-[11px] font-black uppercase tracking-wider text-white mb-2 flex items-center gap-1.5">
+              <Sliders size={13} className="text-[#00b857]" /> Confirm Command Execution
+            </h4>
+            
+            {/* Dangerous warning alert */}
+            {/(rm\s|rmdir\s|delete\s|remove\s|truncate\s|drop\s|wipe\s|dd\s|mkfs)/i.test(confirmCommand) && (
+              <div className="mb-3 p-2 bg-red-950/40 border border-red-900/60 rounded text-[9.5px] text-red-300 flex items-start gap-1.5 leading-normal">
+                <span className="font-bold shrink-0 text-red-400">⚠️ WARNING:</span>
+                <span>This command appears to contain destructive or file-removal statements. Execute with caution!</span>
+              </div>
+            )}
+            
+            <p className="text-[10.5px] text-slate-450 mb-2 leading-relaxed">Are you sure you want to run this command on the remote server?</p>
+            
+            {/* Command box */}
+            <div className="bg-[#001017] border border-slate-800/85 rounded p-2.5 mb-4 max-h-24 overflow-y-auto font-mono text-[9.5px] text-slate-200 whitespace-pre-wrap break-all border-l-2 border-l-[#00b857] scrollbar-thin">
+              {confirmCommand}
+            </div>
+            
+            <div className="flex gap-2 justify-end">
+              <button
+                onClick={() => setConfirmCommand(null)}
+                className="px-3 py-1.5 bg-[#001017] hover:bg-slate-800 text-slate-400 hover:text-white text-[10px] font-bold rounded-lg cursor-pointer border border-slate-800/80 uppercase transition-all"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={() => {
+                  runMacro(confirmCommand);
+                  setConfirmCommand(null);
+                }}
+                className="px-3.5 py-1.5 bg-[#00b857] hover:bg-[#009b46] text-white text-[10px] font-bold rounded-lg cursor-pointer border-none uppercase shadow-sm transition-all"
+              >
+                Execute
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
