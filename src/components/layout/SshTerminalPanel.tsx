@@ -15,7 +15,10 @@ import {
   X,
   Play,
   Settings,
-  Monitor
+  Monitor,
+  Terminal as TermIcon,
+  Folder as FolderIcon,
+  File as FileIcon
 } from 'lucide-react';
 
 import 'xterm/css/xterm.css';
@@ -749,20 +752,19 @@ export function SshTerminalPanel() {
 
       term.attachCustomKeyEventHandler((e) => {
         if (showSuggestionsRef.current) {
-          if (e.key === 'ArrowDown' && e.type === 'keydown') {
-            setActiveIndex((prev) => (prev + 1) % suggestionsRef.current.length);
-            return false;
-          }
-          if (e.key === 'ArrowUp' && e.type === 'keydown') {
-            setActiveIndex((prev) => (prev - 1 + suggestionsRef.current.length) % suggestionsRef.current.length);
-            return false;
-          }
-          if ((e.key === 'Tab' || e.key === 'Enter') && e.type === 'keydown') {
-            acceptSuggestionRef.current();
-            return false;
-          }
-          if (e.key === 'Escape' && e.type === 'keydown') {
-            setShowSuggestions(false);
+          const isControlKey = e.key === 'ArrowDown' || e.key === 'ArrowUp' || e.key === 'Tab' || e.key === 'Enter' || e.key === 'Escape';
+          if (isControlKey) {
+            if (e.type === 'keydown') {
+              if (e.key === 'ArrowDown') {
+                setActiveIndex((prev) => (prev + 1) % suggestionsRef.current.length);
+              } else if (e.key === 'ArrowUp') {
+                setActiveIndex((prev) => (prev - 1 + suggestionsRef.current.length) % suggestionsRef.current.length);
+              } else if (e.key === 'Tab' || e.key === 'Enter') {
+                acceptSuggestionRef.current();
+              } else if (e.key === 'Escape') {
+                setShowSuggestions(false);
+              }
+            }
             return false;
           }
         }
@@ -1209,9 +1211,10 @@ export function SshTerminalPanel() {
               {suggestions.map((item, idx) => (
                 <div
                   key={item.value}
-                  className={`flex items-center justify-between px-3 py-1.5 rounded-md text-[11px] cursor-pointer select-none transition-all border-l-2 font-sans ${
+                  onMouseEnter={() => setActiveIndex(idx)}
+                  className={`flex items-center justify-between px-3 py-1.5 rounded-md text-[10.5px] cursor-pointer select-none transition-all border-l-[3px] font-sans ${
                     idx === activeIndex
-                      ? 'bg-[#002534] border-[#00b857] text-white shadow-inner translate-x-0.5'
+                      ? 'bg-[#002534] border-[#00b857] text-white shadow-inner'
                       : 'border-transparent text-slate-300 hover:bg-[#001017] hover:text-white'
                   }`}
                   onClick={() => {
@@ -1222,10 +1225,16 @@ export function SshTerminalPanel() {
                   }}
                 >
                   <div className="flex items-center gap-2 truncate">
-                    {item.type === 'command' && <span className="text-[#00b857] font-bold font-mono">⌘</span>}
-                    {item.type === 'folder' && <span className="text-sky-400 font-mono">📁</span>}
-                    {item.type === 'file' && <span className="text-emerald-400 font-mono">📄</span>}
-                    <span className="font-mono truncate">
+                    {item.type === 'command' && <TermIcon size={11} className="text-amber-400 shrink-0" />}
+                    {item.type === 'folder' && <FolderIcon size={11} className="text-sky-400 shrink-0" />}
+                    {item.type === 'file' && <FileIcon size={11} className="text-emerald-400 shrink-0" />}
+                    <span className={`font-mono truncate ${
+                      item.type === 'command' 
+                        ? 'text-amber-400 font-semibold' 
+                        : item.type === 'folder' 
+                          ? 'text-sky-400 font-semibold' 
+                          : 'text-slate-200'
+                    }`}>
                       {renderHighlightedValue(item.value, getQueryWord())}
                     </span>
                   </div>
