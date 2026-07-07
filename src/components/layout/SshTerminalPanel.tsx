@@ -680,19 +680,25 @@ export function SshTerminalPanel() {
   // Update tab currentDir when remotePath first becomes available
   useEffect(() => {
     if (activeTabId && remotePath && remotePath !== '/') {
-      const tab = tabs.find(t => t.id === activeTabId);
-      if (tab) {
+      setTabs((prev) => {
+        const tab = prev.find(t => t.id === activeTabId);
+        if (!tab) return prev;
         const sshTarget = translateSftpToSsh(remotePath || '/', tab.user, tab.homeDir, tab.sftpHomeDir);
-        setTabs((prev) =>
-          prev.map((t) =>
-            t.id === activeTabId && (t.currentDir === '~' || t.currentDir === '/')
-              ? { ...t, currentDir: sshTarget }
-              : t
-          )
-        );
-      }
+        
+        let hasChanges = false;
+        const updated = prev.map((t) => {
+          if (t.id === activeTabId && (t.currentDir === '~' || t.currentDir === '/')) {
+            if (t.currentDir !== sshTarget) {
+              hasChanges = true;
+              return { ...t, currentDir: sshTarget };
+            }
+          }
+          return t;
+        });
+        return hasChanges ? updated : prev;
+      });
     }
-  }, [remotePath, activeTabId, tabs]);
+  }, [remotePath, activeTabId]);
 
   // Active PTY connection and terminal rehydration effect
   useEffect(() => {
