@@ -57,32 +57,70 @@ interface CommandSuggestion {
 }
 
 const COMMANDS_LIST: CommandSuggestion[] = [
-  { value: 'cd', type: 'command', desc: 'Change directory' },
+  { value: 'cd', type: 'command', desc: 'Change working directory' },
   { value: 'ls', type: 'command', desc: 'List directory contents' },
-  { value: 'cat', type: 'command', desc: 'Display file content' },
-  { value: 'nano', type: 'command', desc: 'Text editor' },
-  { value: 'vim', type: 'command', desc: 'Text editor' },
-  { value: 'grep', type: 'command', desc: 'Search patterns' },
-  { value: 'mkdir', type: 'command', desc: 'Make directory' },
-  { value: 'rm', type: 'command', desc: 'Remove files/dirs' },
-  { value: 'mv', type: 'command', desc: 'Move/rename files' },
-  { value: 'cp', type: 'command', desc: 'Copy files' },
-  { value: 'pwd', type: 'command', desc: 'Print working directory' },
-  { value: 'chmod', type: 'command', desc: 'Change file permissions' },
-  { value: 'chown', type: 'command', desc: 'Change file owner' },
-  { value: 'tar', type: 'command', desc: 'Archive utility' },
-  { value: 'unzip', type: 'command', desc: 'Extract files' },
-  { value: 'git', type: 'command', desc: 'Git version control' },
-  { value: 'ssh', type: 'command', desc: 'Secure Shell client' },
-  { value: 'curl', type: 'command', desc: 'Transfer data URL' },
-  { value: 'wget', type: 'command', desc: 'File downloader' },
-  { value: 'top', type: 'command', desc: 'Process monitor' },
-  { value: 'htop', type: 'command', desc: 'Process viewer' },
-  { value: 'df', type: 'command', desc: 'Disk space usage' },
-  { value: 'du', type: 'command', desc: 'Directory space usage' },
-  { value: 'free', type: 'command', desc: 'Memory usage' },
-  { value: 'clear', type: 'command', desc: 'Clear screen' },
-  { value: 'exit', type: 'command', desc: 'Exit shell' },
+  { value: 'll', type: 'command', desc: 'List files in detailed format (alias)' },
+  { value: 'la', type: 'command', desc: 'List all files including hidden (alias)' },
+  { value: 'l', type: 'command', desc: 'List files in compact format (alias)' },
+  { value: 'pwd', type: 'command', desc: 'Print absolute path of working directory' },
+  { value: 'mkdir', type: 'command', desc: 'Create new directory' },
+  { value: 'rmdir', type: 'command', desc: 'Remove empty directory' },
+  { value: 'rm', type: 'command', desc: 'Remove files or directories' },
+  { value: 'mv', type: 'command', desc: 'Move or rename files/directories' },
+  { value: 'cp', type: 'command', desc: 'Copy files or directories' },
+  { value: 'touch', type: 'command', desc: 'Create empty file or update timestamp' },
+  { value: 'cat', type: 'command', desc: 'Concatenate and display file content' },
+  { value: 'less', type: 'command', desc: 'View file content with pagination' },
+  { value: 'more', type: 'command', desc: 'View file content page-by-page' },
+  { value: 'head', type: 'command', desc: 'Output the first part of files' },
+  { value: 'tail', type: 'command', desc: 'Output the last part of files' },
+  { value: 'nano', type: 'command', desc: 'Sleek built-in terminal text editor' },
+  { value: 'vim', type: 'command', desc: 'Advanced terminal text editor' },
+  { value: 'vi', type: 'command', desc: 'Standard terminal text editor' },
+  { value: 'grep', type: 'command', desc: 'Search text patterns using regex' },
+  { value: 'find', type: 'command', desc: 'Search files in directory tree' },
+  { value: 'locate', type: 'command', desc: 'Find files by name quickly via DB' },
+  { value: 'chmod', type: 'command', desc: 'Change file mode/permissions' },
+  { value: 'chown', type: 'command', desc: 'Change file owner and group' },
+  { value: 'df', type: 'command', desc: 'Display disk space usage' },
+  { value: 'du', type: 'command', desc: 'Estimate file space usage' },
+  { value: 'free', type: 'command', desc: 'Display free and used memory' },
+  { value: 'top', type: 'command', desc: 'Display system tasks and processes' },
+  { value: 'htop', type: 'command', desc: 'Interactive process viewer' },
+  { value: 'ps', type: 'command', desc: 'Report snapshot of current processes' },
+  { value: 'kill', type: 'command', desc: 'Send signal to terminate process' },
+  { value: 'killall', type: 'command', desc: 'Kill processes by name' },
+  { value: 'systemctl', type: 'command', desc: 'Control systemd system and service manager' },
+  { value: 'service', type: 'command', desc: 'Run a System V init script' },
+  { value: 'journalctl', type: 'command', desc: 'Query systemd journal logs' },
+  { value: 'tar', type: 'command', desc: 'Archive utility (create/extract .tar)' },
+  { value: 'zip', type: 'command', desc: 'Package and compress files (.zip)' },
+  { value: 'unzip', type: 'command', desc: 'Extract compressed files from .zip' },
+  { value: 'gzip', type: 'command', desc: 'Compress files using Lempel-Ziv coding' },
+  { value: 'gunzip', type: 'command', desc: 'Decompress files (.gz)' },
+  { value: 'ping', type: 'command', desc: 'Send ICMP ECHO_REQUEST packets' },
+  { value: 'curl', type: 'command', desc: 'Transfer data from or to a server' },
+  { value: 'wget', type: 'command', desc: 'Non-interactive network downloader' },
+  { value: 'ssh', type: 'command', desc: 'Secure shell client remote login' },
+  { value: 'scp', type: 'command', desc: 'Secure copy files between hosts' },
+  { value: 'rsync', type: 'command', desc: 'Fast, versatile remote file copy utility' },
+  { value: 'git', type: 'command', desc: 'Distributed version control system' },
+  { value: 'docker', type: 'command', desc: 'Manage containers and images' },
+  { value: 'npm', type: 'command', desc: 'Node package manager' },
+  { value: 'node', type: 'command', desc: 'JavaScript runtime environment' },
+  { value: 'python', type: 'command', desc: 'Python programming language' },
+  { value: 'pip', type: 'command', desc: 'Python package installer' },
+  { value: 'php', type: 'command', desc: 'PHP hypertext preprocessor language' },
+  { value: 'composer', type: 'command', desc: 'PHP dependency manager' },
+  { value: 'clear', type: 'command', desc: 'Clear the terminal screen' },
+  { value: 'exit', type: 'command', desc: 'Close terminal session' },
+  { value: 'history', type: 'command', desc: 'Show shell command history' },
+  { value: 'uptime', type: 'command', desc: 'Show system run time and load averages' },
+  { value: 'whoami', type: 'command', desc: 'Print active username' },
+  { value: 'uname', type: 'command', desc: 'Print system information' },
+  { value: 'sudo', type: 'command', desc: 'Execute command as superuser' },
+  { value: 'apt', type: 'command', desc: 'Advanced package tool (Debian/Ubuntu)' },
+  { value: 'yum', type: 'command', desc: 'Yellowdog Updater Modified (CentOS/RHEL)' },
 ];
 
 const renderHighlightedValue = (value: string, query: string) => {
@@ -97,7 +135,7 @@ const renderHighlightedValue = (value: string, query: string) => {
   return (
     <span>
       {prefix}
-      <span className="text-yellow-400 font-bold">{match}</span>
+      <mark className="bg-[#00b857]/30 text-[#00b857] font-semibold rounded-sm px-0.5">{match}</mark>
       {suffix}
     </span>
   );
@@ -1161,7 +1199,7 @@ export function SshTerminalPanel() {
           {/* Autocomplete suggestions overlay */}
           {showSuggestions && suggestions.length > 0 && (
             <div
-              className="absolute z-50 bg-[#1e1e2e]/95 border border-[#313244] rounded-lg shadow-2xl p-1 max-h-48 overflow-y-auto w-64 backdrop-blur-md"
+              className="absolute z-50 bg-[#001721]/95 border border-[#113243] rounded-lg shadow-[0_0_30px_rgba(0,184,87,0.12)] p-1 max-h-48 overflow-y-auto w-80 backdrop-blur-md"
               style={{
                 top: cursorPos.top,
                 left: cursorPos.left,
@@ -1171,10 +1209,10 @@ export function SshTerminalPanel() {
               {suggestions.map((item, idx) => (
                 <div
                   key={item.value}
-                  className={`flex items-center justify-between px-3 py-1.5 rounded-md text-xs cursor-pointer select-none transition-colors ${
+                  className={`flex items-center justify-between px-3 py-1.5 rounded-md text-[11px] cursor-pointer select-none transition-all border-l-2 font-sans ${
                     idx === activeIndex
-                      ? 'bg-blue-600 text-white'
-                      : 'text-[#cdd6f4] hover:bg-[#313244]'
+                      ? 'bg-[#002534] border-[#00b857] text-white shadow-inner translate-x-0.5'
+                      : 'border-transparent text-slate-300 hover:bg-[#001017] hover:text-white'
                   }`}
                   onClick={() => {
                     setActiveIndex(idx);
@@ -1184,16 +1222,16 @@ export function SshTerminalPanel() {
                   }}
                 >
                   <div className="flex items-center gap-2 truncate">
-                    {item.type === 'command' && <span className="text-yellow-500 font-mono">⌘</span>}
-                    {item.type === 'folder' && <span className="text-blue-400">📁</span>}
-                    {item.type === 'file' && <span className="text-emerald-400">📄</span>}
+                    {item.type === 'command' && <span className="text-[#00b857] font-bold font-mono">⌘</span>}
+                    {item.type === 'folder' && <span className="text-sky-400 font-mono">📁</span>}
+                    {item.type === 'file' && <span className="text-emerald-400 font-mono">📄</span>}
                     <span className="font-mono truncate">
                       {renderHighlightedValue(item.value, getQueryWord())}
                     </span>
                   </div>
                   {item.desc && (
-                    <span className={`text-[10px] truncate max-w-[120px] ${
-                      idx === activeIndex ? 'text-blue-200' : 'text-[#a6adc8]'
+                    <span className={`text-[9.5px] truncate max-w-[150px] font-sans font-medium ${
+                      idx === activeIndex ? 'text-slate-400' : 'text-slate-500'
                     }`}>
                       {item.desc}
                     </span>
