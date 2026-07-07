@@ -30,6 +30,7 @@ interface TerminalTab {
   connectionStatus: 'connected' | 'disconnected' | 'connecting';
   currentDir: string;
   homeDir?: string;
+  sftpHomeDir?: string;
 }
 
 interface MacroSnippet {
@@ -108,26 +109,42 @@ const getHomePrefix = (username: string, homeDir?: string) => {
   return user === 'root' ? '/root' : `/home/${user}`;
 };
 
-const translateSshToSftp = (sshPath: string, username: string, homeDir: string | undefined, currentSftpPath: string) => {
-  const prefix = getHomePrefix(username, homeDir);
-  const isChrooted = currentSftpPath && !currentSftpPath.startsWith(prefix);
-  
-  if (isChrooted && sshPath.startsWith(prefix)) {
-    let relative = sshPath.slice(prefix.length).trim();
+const translateSshToSftp = (
+  sshPath: string,
+  username: string,
+  homeDir: string | undefined,
+  sftpHomeDir: string | undefined
+) => {
+  const sshHome = homeDir || getHomePrefix(username);
+  const sftpHome = sftpHomeDir || sshHome;
+
+  if (sshPath.startsWith(sshHome)) {
+    let relative = sshPath.slice(sshHome.length).trim();
     if (!relative.startsWith('/')) {
       relative = '/' + relative;
     }
-    return relative.replace(/\/+/g, '/').replace(/(?!^\/)\/$/, '') || '/';
+    const target = `${sftpHome}/${relative}`;
+    return target.replace(/\/+/g, '/').replace(/(?!^\/)\/$/, '') || '/';
   }
   return sshPath;
 };
 
-const translateSftpToSsh = (sftpPath: string, username: string, homeDir: string | undefined) => {
-  const prefix = getHomePrefix(username, homeDir);
-  const isChrooted = sftpPath && !sftpPath.startsWith(prefix);
-  
-  if (isChrooted) {
-    return `${prefix}/${sftpPath}`.replace(/\/+/g, '/').replace(/(?!^\/)\/$/, '');
+const translateSftpToSsh = (
+  sftpPath: string,
+  username: string,
+  homeDir: string | undefined,
+  sftpHomeDir: string | undefined
+) => {
+  const sshHome = homeDir || getHomePrefix(username);
+  const sftpHome = sftpHomeDir || sshHome;
+
+  if (sftpPath.startsWith(sftpHome)) {
+    let relative = sftpPath.slice(sftpHome.length).trim();
+    if (!relative.startsWith('/')) {
+      relative = '/' + relative;
+    }
+    const target = `${sshHome}/${relative}`;
+    return target.replace(/\/+/g, '/').replace(/(?!^\/)\/$/, '') || '/';
   }
   return sftpPath;
 };
@@ -488,7 +505,7 @@ export function SshTerminalPanel() {
     const tab = tabs.find(t => t.id === activeTabId);
     if (!tab) return;
 
-    const sshTarget = translateSftpToSsh(currentRemotePath || '/', tab.user, tab.homeDir);
+    const sshTarget = translateSftpToSsh(currentRemotePath || '/', tab.user, tab.homeDir, tab.sftpHomeDir);
     updateTabDirectory(activeTabId, sshTarget);
     lastSyncPathRef.current = currentRemotePath;
 
@@ -557,7 +574,7 @@ export function SshTerminalPanel() {
       
       let newDir = tab.currentDir;
       const currentRemotePath = useFileSystemStore.getState().remotePath || '/';
-      const homePath = translateSftpToSsh(currentRemotePath || '/', tab.user, tab.homeDir);
+      const homePath = translateSftpToSsh(currentRemotePath || '/', tab.user, tab.homeDir, tab.sftpHomeDir);
 
       if (!target || target === '~') {
         newDir = homePath;
@@ -581,7 +598,7 @@ export function SshTerminalPanel() {
       updateTabDirectory(tab.id, newDir);
 
       if (autoFollow && activeConnection) {
-        const sftpTarget = translateSshToSftp(newDir, tab.user, tab.homeDir, currentRemotePath);
+        const sftpTarget = translateSshToSftp(newDir, tab.user, tab.homeDir, tab.sftpHomeDir);
         lastSyncPathRef.current = sftpTarget;
         useFileSystemStore.getState().navigateRemote(activeConnection.connection_id, sftpTarget).catch(() => {});
       }
@@ -604,7 +621,7 @@ export function SshTerminalPanel() {
     const tab = tabsRef.current.find((t) => t.id === activeTabId);
     if (!tab || tab.connectionStatus !== 'connected') return;
 
-    const sshTarget = translateSftpToSsh(remotePath || '/', tab.user, tab.homeDir);
+    const sshTarget = translateSftpToSsh(remotePath || '/', tab.user, tab.homeDir, tab.sftpHomeDir);
     const normalizedRemote = sshTarget.replace(/\/+/g, '/').replace(/\/$/, '') || '/';
     const normalizedTabDir = tab.currentDir.replace(/\/+/g, '/').replace(/\/$/, '') || '/';
 
@@ -624,7 +641,7 @@ export function SshTerminalPanel() {
     if (activeTabId && remotePath && remotePath !== '/') {
       const tab = tabs.find(t => t.id === activeTabId);
       if (tab) {
-        const sshTarget = translateSftpToSsh(remotePath || '/', tab.user, tab.homeDir);
+        const sshTarget = translateSftpToSsh(remotePath || '/', tab.user, tab.homeDir, tab.sftpHomeDir);
         setTabs((prev) =>
           prev.map((t) =>
             t.id === activeTabId && (t.currentDir === '~' || t.currentDir === '/')
@@ -746,8 +763,11 @@ export function SshTerminalPanel() {
           // Auto-align directory on connection and force shell profile and color aliases (delayed to let shell initialize)
           setTimeout(() => {
             const currentRemotePath = useFileSystemStore.getState().remotePath;
+            const tabSftpHome = currentRemotePath || '/';
+            setTabs(prev => prev.map(t => t.id === activeTabId ? { ...t, sftpHomeDir: tabSftpHome } : t));
+
             if (currentRemotePath) {
-              const sshTarget = translateSftpToSsh(currentRemotePath || '/', tab.user, tab.homeDir);
+              const sshTarget = translateSftpToSsh(tabSftpHome, tab.user, tab.homeDir, tabSftpHome);
               updateTabDirectory(activeTabId, sshTarget);
               lastSyncPathRef.current = currentRemotePath;
               const initCmd = `export TERM=xterm-256color; [ -f /etc/profile ] && . /etc/profile; [ -f ~/.bashrc ] && . ~/.bashrc; alias ls='ls --color=auto' 2>/dev/null; alias grep='grep --color=auto' 2>/dev/null; echo "===FP_HOME:\$HOME==="; cd "${sshTarget}"; clear\n`;
