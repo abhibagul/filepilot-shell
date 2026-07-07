@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, useCallback } from 'react';
 import { Terminal } from 'xterm';
 import { FitAddon } from 'xterm-addon-fit';
 import { useConnectionStore } from '../../stores/connectionStore';
@@ -8,16 +8,13 @@ import {
   Globe, 
   Key, 
   RefreshCw, 
-  Terminal as TermIcon, 
   Sliders, 
   Trash2, 
   Plug, 
-  AlertCircle,
   Plus,
   X,
   Play,
   Settings,
-  ChevronRight,
   Monitor
 } from 'lucide-react';
 
@@ -51,6 +48,59 @@ const DEFAULT_MACROS: MacroSnippet[] = [
   { label: 'Check Memory Usage', command: 'free -h', category: 'Monitor' },
   { label: 'Show Listening Services', command: 'sudo lsof -i -P -n | grep LISTEN', category: 'Network' },
 ];
+
+interface CommandSuggestion {
+  value: string;
+  type: 'command' | 'folder' | 'file';
+  desc?: string;
+}
+
+const COMMANDS_LIST: CommandSuggestion[] = [
+  { value: 'cd', type: 'command', desc: 'Change directory' },
+  { value: 'ls', type: 'command', desc: 'List directory contents' },
+  { value: 'cat', type: 'command', desc: 'Display file content' },
+  { value: 'nano', type: 'command', desc: 'Text editor' },
+  { value: 'vim', type: 'command', desc: 'Text editor' },
+  { value: 'grep', type: 'command', desc: 'Search patterns' },
+  { value: 'mkdir', type: 'command', desc: 'Make directory' },
+  { value: 'rm', type: 'command', desc: 'Remove files/dirs' },
+  { value: 'mv', type: 'command', desc: 'Move/rename files' },
+  { value: 'cp', type: 'command', desc: 'Copy files' },
+  { value: 'pwd', type: 'command', desc: 'Print working directory' },
+  { value: 'chmod', type: 'command', desc: 'Change file permissions' },
+  { value: 'chown', type: 'command', desc: 'Change file owner' },
+  { value: 'tar', type: 'command', desc: 'Archive utility' },
+  { value: 'unzip', type: 'command', desc: 'Extract files' },
+  { value: 'git', type: 'command', desc: 'Git version control' },
+  { value: 'ssh', type: 'command', desc: 'Secure Shell client' },
+  { value: 'curl', type: 'command', desc: 'Transfer data URL' },
+  { value: 'wget', type: 'command', desc: 'File downloader' },
+  { value: 'top', type: 'command', desc: 'Process monitor' },
+  { value: 'htop', type: 'command', desc: 'Process viewer' },
+  { value: 'df', type: 'command', desc: 'Disk space usage' },
+  { value: 'du', type: 'command', desc: 'Directory space usage' },
+  { value: 'free', type: 'command', desc: 'Memory usage' },
+  { value: 'clear', type: 'command', desc: 'Clear screen' },
+  { value: 'exit', type: 'command', desc: 'Exit shell' },
+];
+
+const renderHighlightedValue = (value: string, query: string) => {
+  if (!query) return <span>{value}</span>;
+  const idx = value.toLowerCase().indexOf(query.toLowerCase());
+  if (idx === -1) return <span>{value}</span>;
+  
+  const prefix = value.slice(0, idx);
+  const match = value.slice(idx, idx + query.length);
+  const suffix = value.slice(idx + query.length);
+  
+  return (
+    <span>
+      {prefix}
+      <span className="text-yellow-400 font-bold">{match}</span>
+      {suffix}
+    </span>
+  );
+};
 
 const getHomePrefix = (username: string, homeDir?: string) => {
   if (homeDir) return homeDir;
@@ -187,6 +237,160 @@ export function SshTerminalPanel() {
     );
   };
 
+  // Autocomplete states
+  const [suggestions, setSuggestions] = useState<CommandSuggestion[]>([]);
+  const [activeIndex, setActiveIndex] = useState(0);
+  const [showSuggestions, setShowSuggestions] = useState(false);
+  const [cursorPos, setCursorPos] = useState({ top: 0, left: 0 });
+
+  // Autocomplete refs to bypass React stale closures in xterm handlers
+  const showSuggestionsRef = useRef(showSuggestions);
+  const suggestionsRef = useRef(suggestions);
+  const activeIndexRef = useRef(activeIndex);
+  const acceptSuggestionRef = useRef(() => {});
+
+  useEffect(() => {
+    showSuggestionsRef.current = showSuggestions;
+    suggestionsRef.current = suggestions;
+    activeIndexRef.current = activeIndex;
+  }, [showSuggestions, suggestions, activeIndex]);
+
+  const getActiveCommandLine = () => {
+    if (!activeTabId) return '';
+    const session = terminalsRef.current[activeTabId];
+    if (!session) return '';
+    const buffer = session.term.buffer.active;
+    const line = buffer.getLine(buffer.cursorY + buffer.baseY);
+    if (!line) return '';
+    const lineText = line.translateToString(true);
+    const parts = lineText.split(/[\$#]\s*/);
+    if (parts.length > 1) {
+      return parts[parts.length - 1];
+    }
+    return '';
+  };
+
+  const getQueryWord = () => {
+    const cmdLine = getActiveCommandLine();
+    const rawWords = cmdLine.split(/\s+/);
+    return rawWords[rawWords.length - 1] || '';
+  };
+
+  const updateCursorPosition = () => {
+    const cursorEl = terminalRef.current?.querySelector('.xterm-cursor');
+    if (cursorEl) {
+      const rect = cursorEl.getBoundingClientRect();
+      const parentEl = terminalRef.current?.parentElement;
+      const parentRect = parentEl?.getBoundingClientRect();
+      if (parentRect) {
+        setCursorPos({
+          top: rect.bottom - parentRect.top + 4,
+          left: rect.left - parentRect.left,
+        });
+      }
+    }
+  };
+
+  const updateSuggestionsList = useCallback(() => {
+    if (!activeTabId) {
+      setShowSuggestions(false);
+      return;
+    }
+    const tab = tabsRef.current.find(t => t.id === activeTabId);
+    if (!tab || tab.connectionStatus !== 'connected') {
+      setShowSuggestions(false);
+      return;
+    }
+
+    const cmdLine = getActiveCommandLine();
+    const words = cmdLine.split(/\s+/).filter(Boolean);
+    const rawWords = cmdLine.split(/\s+/);
+    const lastWord = rawWords[rawWords.length - 1] || '';
+
+    // Hide if command line is empty
+    if (!cmdLine.trim()) {
+      setShowSuggestions(false);
+      return;
+    }
+
+    let newList: CommandSuggestion[] = [];
+    const firstWord = words[0] || '';
+    const remoteEntries = useFileSystemStore.getState().remoteEntries;
+
+    if (words.length <= 1 && !cmdLine.endsWith(' ')) {
+      // Typing the command itself
+      newList = COMMANDS_LIST.filter(c => c.value.toLowerCase().startsWith(firstWord.toLowerCase()));
+    } else {
+      // Typing arguments
+      const isCd = firstWord === 'cd' || firstWord === 'ls';
+      const entries: CommandSuggestion[] = remoteEntries.map(e => ({
+        value: e.name,
+        type: e.entry_type === 'directory' ? 'folder' as const : 'file' as const,
+        desc: e.entry_type === 'directory' ? 'Directory' : `File (${e.size} bytes)`
+      }));
+
+      if (isCd) {
+        entries.unshift({ value: '..', type: 'folder', desc: 'Parent directory' });
+      }
+
+      const filtered = entries.filter(e => e.value.toLowerCase().startsWith(lastWord.toLowerCase()));
+      
+      if (isCd) {
+        newList = filtered.filter(e => e.type === 'folder');
+      } else {
+        newList = filtered;
+      }
+    }
+
+    if (newList.length > 0) {
+      setSuggestions(newList);
+      setActiveIndex(prev => prev >= newList.length ? 0 : prev);
+      setShowSuggestions(true);
+      updateCursorPosition();
+    } else {
+      setShowSuggestions(false);
+    }
+  }, [activeTabId]);
+
+  const acceptSuggestion = useCallback(() => {
+    const current = suggestionsRef.current[activeIndexRef.current];
+    if (!current) return;
+
+    const cmdLine = getActiveCommandLine();
+    const words = cmdLine.split(' ');
+    const lastWord = words[words.length - 1] || '';
+
+    const backspaceChar = '\x7f';
+    const backspaces = backspaceChar.repeat(lastWord.length);
+    
+    let replacement = current.value;
+    if (current.type === 'folder' && !replacement.endsWith('/')) {
+      replacement += '/';
+    } else if (current.type === 'command') {
+      replacement += ' ';
+    }
+
+    const payload = backspaces + replacement;
+    const bytes = Array.from(new TextEncoder().encode(payload));
+    invoke('write_ssh_input', { tabId: activeTabId, data: bytes }).catch(() => {});
+
+    setShowSuggestions(false);
+  }, [activeTabId]);
+
+  useEffect(() => {
+    acceptSuggestionRef.current = acceptSuggestion;
+  }, [acceptSuggestion]);
+
+  // Click outside listener to dismiss suggestions dropdown
+  useEffect(() => {
+    const handleOutsideClick = () => {
+      setShowSuggestions(false);
+    };
+    window.addEventListener('click', handleOutsideClick);
+    return () => window.removeEventListener('click', handleOutsideClick);
+  }, []);
+
+
   const handleAddTab = () => {
     const tabId = crypto.randomUUID();
     const newTab: TerminalTab = {
@@ -284,7 +488,7 @@ export function SshTerminalPanel() {
     const tab = tabs.find(t => t.id === activeTabId);
     if (!tab) return;
 
-    const sshTarget = translateSftpToSsh(currentRemotePath, tab.user, tab.homeDir);
+    const sshTarget = translateSftpToSsh(currentRemotePath || '/', tab.user, tab.homeDir);
     updateTabDirectory(activeTabId, sshTarget);
     lastSyncPathRef.current = currentRemotePath;
 
@@ -353,7 +557,7 @@ export function SshTerminalPanel() {
       
       let newDir = tab.currentDir;
       const currentRemotePath = useFileSystemStore.getState().remotePath || '/';
-      const homePath = translateSftpToSsh(currentRemotePath, tab.user, tab.homeDir);
+      const homePath = translateSftpToSsh(currentRemotePath || '/', tab.user, tab.homeDir);
 
       if (!target || target === '~') {
         newDir = homePath;
@@ -374,7 +578,7 @@ export function SshTerminalPanel() {
 
       // Cleanup path formatting (remove double slashes and trailing slashes)
       newDir = newDir.replace(/\/+/g, '/').replace(/(?!^\/)\/$/, '');
-      updateTabDirectory(activeTabId, newDir);
+      updateTabDirectory(tab.id, newDir);
 
       if (autoFollow && activeConnection) {
         const sftpTarget = translateSshToSftp(newDir, tab.user, tab.homeDir, currentRemotePath);
@@ -400,7 +604,7 @@ export function SshTerminalPanel() {
     const tab = tabsRef.current.find((t) => t.id === activeTabId);
     if (!tab || tab.connectionStatus !== 'connected') return;
 
-    const sshTarget = translateSftpToSsh(remotePath, tab.user, tab.homeDir);
+    const sshTarget = translateSftpToSsh(remotePath || '/', tab.user, tab.homeDir);
     const normalizedRemote = sshTarget.replace(/\/+/g, '/').replace(/\/$/, '') || '/';
     const normalizedTabDir = tab.currentDir.replace(/\/+/g, '/').replace(/\/$/, '') || '/';
 
@@ -420,7 +624,7 @@ export function SshTerminalPanel() {
     if (activeTabId && remotePath && remotePath !== '/') {
       const tab = tabs.find(t => t.id === activeTabId);
       if (tab) {
-        const sshTarget = translateSftpToSsh(remotePath, tab.user, tab.homeDir);
+        const sshTarget = translateSftpToSsh(remotePath || '/', tab.user, tab.homeDir);
         setTabs((prev) =>
           prev.map((t) =>
             t.id === activeTabId && (t.currentDir === '~' || t.currentDir === '/')
@@ -488,6 +692,28 @@ export function SshTerminalPanel() {
       term.open(terminalRef.current);
       fitAddon.fit();
 
+      term.attachCustomKeyEventHandler((e) => {
+        if (showSuggestionsRef.current) {
+          if (e.key === 'ArrowDown' && e.type === 'keydown') {
+            setActiveIndex((prev) => (prev + 1) % suggestionsRef.current.length);
+            return false;
+          }
+          if (e.key === 'ArrowUp' && e.type === 'keydown') {
+            setActiveIndex((prev) => (prev - 1 + suggestionsRef.current.length) % suggestionsRef.current.length);
+            return false;
+          }
+          if ((e.key === 'Tab' || e.key === 'Enter') && e.type === 'keydown') {
+            acceptSuggestionRef.current();
+            return false;
+          }
+          if (e.key === 'Escape' && e.type === 'keydown') {
+            setShowSuggestions(false);
+            return false;
+          }
+        }
+        return true;
+      });
+
       if (!tab.host) {
         term.writeln('\x1b[31mSSH PTY Session Config Missing\x1b[0m');
         term.writeln('\x1b[90mConfigure remote connection details above to start.\x1b[0m');
@@ -521,7 +747,7 @@ export function SshTerminalPanel() {
           setTimeout(() => {
             const currentRemotePath = useFileSystemStore.getState().remotePath;
             if (currentRemotePath) {
-              const sshTarget = translateSftpToSsh(currentRemotePath, tab.user, tab.homeDir);
+              const sshTarget = translateSftpToSsh(currentRemotePath || '/', tab.user, tab.homeDir);
               updateTabDirectory(activeTabId, sshTarget);
               lastSyncPathRef.current = currentRemotePath;
               const initCmd = `export TERM=xterm-256color; [ -f /etc/profile ] && . /etc/profile; [ -f ~/.bashrc ] && . ~/.bashrc; alias ls='ls --color=auto' 2>/dev/null; alias grep='grep --color=auto' 2>/dev/null; echo "===FP_HOME:\$HOME==="; cd "${sshTarget}"; clear\n`;
@@ -558,6 +784,11 @@ export function SshTerminalPanel() {
                   stdoutAccumulator = ''; // Stop accumulating once found
                 }
               }
+
+              // Re-evaluate suggestions after terminal renders the character
+              setTimeout(() => {
+                updateSuggestionsList();
+              }, 30);
             });
 
             const unlistenClosed = await listen<void>(`ssh-closed:${activeTabId}`, () => {
@@ -596,6 +827,7 @@ export function SshTerminalPanel() {
           term.onData((data) => {
             // Read command from screen buffer on Enter keypress (immediate read before cursor moves)
             if (data === '\r' || data === '\n') {
+              setShowSuggestions(false);
               const buffer = term.buffer.active;
               const cmdLineIndex = buffer.cursorY + buffer.baseY;
               const line = buffer.getLine(cmdLineIndex);
@@ -899,6 +1131,51 @@ export function SshTerminalPanel() {
         {/* Terminal screen */}
         <div className="flex-1 h-full p-3 bg-[#050b14] relative">
           <div ref={terminalRef} className="w-full h-full" />
+
+          {/* Autocomplete suggestions overlay */}
+          {showSuggestions && suggestions.length > 0 && (
+            <div
+              className="absolute z-50 bg-[#1e1e2e]/95 border border-[#313244] rounded-lg shadow-2xl p-1 max-h-48 overflow-y-auto w-64 backdrop-blur-md"
+              style={{
+                top: cursorPos.top,
+                left: cursorPos.left,
+              }}
+              onClick={(e) => e.stopPropagation()}
+            >
+              {suggestions.map((item, idx) => (
+                <div
+                  key={item.value}
+                  className={`flex items-center justify-between px-3 py-1.5 rounded-md text-xs cursor-pointer select-none transition-colors ${
+                    idx === activeIndex
+                      ? 'bg-blue-600 text-white'
+                      : 'text-[#cdd6f4] hover:bg-[#313244]'
+                  }`}
+                  onClick={() => {
+                    setActiveIndex(idx);
+                    setTimeout(() => {
+                      acceptSuggestionRef.current();
+                    }, 0);
+                  }}
+                >
+                  <div className="flex items-center gap-2 truncate">
+                    {item.type === 'command' && <span className="text-yellow-500 font-mono">⌘</span>}
+                    {item.type === 'folder' && <span className="text-blue-400">📁</span>}
+                    {item.type === 'file' && <span className="text-emerald-400">📄</span>}
+                    <span className="font-mono truncate">
+                      {renderHighlightedValue(item.value, getQueryWord())}
+                    </span>
+                  </div>
+                  {item.desc && (
+                    <span className={`text-[10px] truncate max-w-[120px] ${
+                      idx === activeIndex ? 'text-blue-200' : 'text-[#a6adc8]'
+                    }`}>
+                      {item.desc}
+                    </span>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
         </div>
 
         {/* Side Macro Commands panel */}
