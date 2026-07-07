@@ -334,16 +334,33 @@ export function SshTerminalPanel() {
     return rawWords[rawWords.length - 1] || '';
   };
 
-  const updateCursorPosition = () => {
+  const updateCursorPosition = (currentList?: CommandSuggestion[]) => {
     const cursorEl = terminalRef.current?.querySelector('.xterm-cursor');
     if (cursorEl) {
       const rect = cursorEl.getBoundingClientRect();
       const parentEl = terminalRef.current?.parentElement;
       const parentRect = parentEl?.getBoundingClientRect();
       if (parentRect) {
+        const listToUse = currentList || suggestionsRef.current;
+        const estHeight = Math.min(listToUse.length * 26 + 8, 192);
+
+        // Calculate vertical space
+        const spaceBelow = window.innerHeight - rect.bottom;
+        const spaceAbove = rect.top - parentRect.top;
+
+        let topPos = rect.bottom - parentRect.top + 4;
+        if (spaceBelow < estHeight + 15 && spaceAbove > spaceBelow) {
+          // Position above the cursor
+          topPos = rect.top - parentRect.top - estHeight - 4;
+        }
+
+        // Calculate horizontal space to prevent right/left clipping (dropdown is 320px wide)
+        const maxLeft = parentRect.width - 330; // 320px width + 10px buffer
+        const leftPos = Math.max(10, Math.min(rect.left - parentRect.left, maxLeft));
+
         setCursorPos({
-          top: rect.bottom - parentRect.top + 4,
-          left: rect.left - parentRect.left,
+          top: topPos,
+          left: leftPos,
         });
       }
     }
@@ -404,7 +421,7 @@ export function SshTerminalPanel() {
       setSuggestions(newList);
       setActiveIndex(prev => prev >= newList.length ? 0 : prev);
       setShowSuggestions(true);
-      updateCursorPosition();
+      updateCursorPosition(newList);
     } else {
       setShowSuggestions(false);
     }
