@@ -717,6 +717,20 @@ export function FileList({
         })}
       </div>
 
+      {/* Spacing block at the bottom of the list to ensure empty area to right click */}
+      <div 
+        className="w-full h-48 cursor-default" 
+        onClick={(e) => {
+          if (e.target === e.currentTarget) {
+            if (pane === 'local') {
+              useFileSystemStore.getState().clearLocalSelection();
+            } else {
+              useFileSystemStore.getState().clearRemoteSelection();
+            }
+          }
+        }}
+      />
+
       <BatchRenameModal
         isOpen={renamePaths.length > 0}
         onClose={() => setRenamePaths([])}
