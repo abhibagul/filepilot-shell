@@ -755,6 +755,8 @@ export function SshTerminalPanel() {
         if (showSuggestionsRef.current) {
           const isControlKey = e.key === 'ArrowDown' || e.key === 'ArrowUp' || e.key === 'Tab' || e.key === 'Enter' || e.key === 'Escape';
           if (isControlKey) {
+            e.preventDefault();
+            e.stopPropagation();
             if (e.type === 'keydown') {
               if (e.key === 'ArrowDown') {
                 setActiveIndex((prev) => (prev + 1) % suggestionsRef.current.length);
