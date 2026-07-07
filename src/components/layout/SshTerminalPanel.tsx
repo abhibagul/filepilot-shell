@@ -811,11 +811,11 @@ export function SshTerminalPanel() {
               const sshTarget = translateSftpToSsh(tabSftpHome, tab.user, tab.homeDir, tabSftpHome);
               updateTabDirectory(activeTabId, sshTarget);
               lastSyncPathRef.current = currentRemotePath;
-              const initCmd = `export TERM=xterm-256color; [ -f /etc/profile ] && . /etc/profile; [ -f ~/.bashrc ] && . ~/.bashrc; alias ls='ls --color=auto' 2>/dev/null; alias grep='grep --color=auto' 2>/dev/null; echo "===FP_HOME:\$HOME==="; cd "${sshTarget}"; clear\n`;
+              const initCmd = `export TERM=xterm-256color; export LS_COLORS="di=1;32"; [ -f /etc/profile ] && . /etc/profile; [ -f ~/.bashrc ] && . ~/.bashrc; alias ls='ls --color=auto' 2>/dev/null; alias grep='grep --color=auto' 2>/dev/null; echo "===FP_HOME:\$HOME==="; cd "${sshTarget}"; clear\n`;
               const initBytes = Array.from(new TextEncoder().encode(initCmd));
               invoke('write_ssh_input', { tabId: activeTabId, data: initBytes }).catch(() => {});
             } else {
-              const initCmd = `export TERM=xterm-256color; [ -f /etc/profile ] && . /etc/profile; [ -f ~/.bashrc ] && . ~/.bashrc; alias ls='ls --color=auto' 2>/dev/null; alias grep='grep --color=auto' 2>/dev/null; echo "===FP_HOME:\$HOME==="; clear\n`;
+              const initCmd = `export TERM=xterm-256color; export LS_COLORS="di=1;32"; [ -f /etc/profile ] && . /etc/profile; [ -f ~/.bashrc ] && . ~/.bashrc; alias ls='ls --color=auto' 2>/dev/null; alias grep='grep --color=auto' 2>/dev/null; echo "===FP_HOME:\$HOME==="; clear\n`;
               const initBytes = Array.from(new TextEncoder().encode(initCmd));
               invoke('write_ssh_input', { tabId: activeTabId, data: initBytes }).catch(() => {});
             }
