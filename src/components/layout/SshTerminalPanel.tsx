@@ -753,7 +753,7 @@ export function SshTerminalPanel() {
 
       term.attachCustomKeyEventHandler((e) => {
         if (showSuggestionsRef.current) {
-          const isControlKey = e.key === 'ArrowDown' || e.key === 'ArrowUp' || e.key === 'Tab' || e.key === 'Enter' || e.key === 'Escape';
+          const isControlKey = e.key === 'ArrowDown' || e.key === 'ArrowUp' || e.key === 'Tab' || e.key === 'Escape';
           if (isControlKey) {
             e.preventDefault();
             e.stopPropagation();
@@ -762,13 +762,18 @@ export function SshTerminalPanel() {
                 setActiveIndex((prev) => (prev + 1) % suggestionsRef.current.length);
               } else if (e.key === 'ArrowUp') {
                 setActiveIndex((prev) => (prev - 1 + suggestionsRef.current.length) % suggestionsRef.current.length);
-              } else if (e.key === 'Tab' || e.key === 'Enter') {
+              } else if (e.key === 'Tab') {
                 acceptSuggestionRef.current();
               } else if (e.key === 'Escape') {
                 setShowSuggestions(false);
               }
             }
             return false;
+          }
+          if (e.key === 'Enter') {
+            if (e.type === 'keydown') {
+              setShowSuggestions(false);
+            }
           }
         }
         return true;
