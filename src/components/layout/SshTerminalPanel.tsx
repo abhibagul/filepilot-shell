@@ -811,10 +811,16 @@ export function SshTerminalPanel() {
                 if (data.startsWith('file://')) {
                   const url = new URL(data);
                   const path = url.pathname;
-                  if (path) {
+                  if (path && activeTabId) {
+                    const tab = tabsRef.current.find(t => t.id === activeTabId);
+                    const currentRemotePath = useFileSystemStore.getState().remotePath || '/';
+                    const sftpPath = tab 
+                      ? translateSshToSftp(path, tab.user, tab.homeDir, currentRemotePath) 
+                      : path;
+
                     updateTabDirectory(activeTabId, path);
                     if (autoFollow && activeConnection) {
-                      useFileSystemStore.getState().navigateRemote(activeConnection.connection_id, path).catch(() => {});
+                      useFileSystemStore.getState().navigateRemote(activeConnection.connection_id, sftpPath).catch(() => {});
                     }
                   }
                 }
