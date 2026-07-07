@@ -45,6 +45,11 @@ interface MacroSnippet {
   category: string;
 }
 
+interface HistoryItem {
+  command: string;
+  timestamp: number;
+}
+
 const DEFAULT_MACROS: MacroSnippet[] = [
   { label: 'System Resource Monitor', command: 'top', category: 'Monitor' },
   { label: 'Disk Space Usage', command: 'df -h', category: 'Monitor' },
@@ -241,12 +246,26 @@ export function SshTerminalPanel() {
   }, [keepaliveInterval, tabs]);
 
   // Command typed history state
-  const [commandHistory, setCommandHistory] = useState<string[]>(() => {
+  const [commandHistory, setCommandHistory] = useState<HistoryItem[]>(() => {
     const saved = localStorage.getItem('filepilot_ssh_history');
-    return saved ? JSON.parse(saved) : [];
+    if (saved) {
+      try {
+        const parsed = JSON.parse(saved);
+        return parsed.map((item: any) => {
+          if (typeof item === 'string') {
+            return { command: item, timestamp: Date.now() };
+          }
+          return item;
+        });
+      } catch {
+        return [];
+      }
+    }
+    return [];
   });
 
   const [sidebarTab, setSidebarTab] = useState<'macros' | 'history'>('macros');
+  const [sidebarWidth, setSidebarWidth] = useState(224);
 
   // Editing tab name state
   const [editingTabId, setEditingTabId] = useState<string | null>(null);
@@ -713,6 +732,33 @@ export function SshTerminalPanel() {
     URL.revokeObjectURL(url);
   };
 
+  // Draggable sidebar resizing handler
+  const handleResizeMouseDown = (e: React.MouseEvent) => {
+    e.preventDefault();
+    const startX = e.clientX;
+    const startWidth = sidebarWidth;
+
+    const handleMouseMove = (moveEvent: MouseEvent) => {
+      const deltaX = startX - moveEvent.clientX; // drag left to expand
+      const newWidth = Math.max(160, Math.min(400, startWidth + deltaX));
+      setSidebarWidth(newWidth);
+    };
+
+    const handleMouseUp = () => {
+      window.removeEventListener('mousemove', handleMouseMove);
+      window.removeEventListener('mouseup', handleMouseUp);
+      // Recalculate and resize active terminal cells
+      setTimeout(() => {
+        if (activeTabId && terminalsRef.current[activeTabId]) {
+          terminalsRef.current[activeTabId].fit.fit();
+        }
+      }, 50);
+    };
+
+    window.addEventListener('mousemove', handleMouseMove);
+    window.addEventListener('mouseup', handleMouseUp);
+  };
+
   const lastSyncPathRef = useRef<string | null>(null);
 
   // Estimate remote directory sync using client-side CLI parsing
@@ -1071,8 +1117,9 @@ export function SshTerminalPanel() {
                   handleCdCommand(cmd);
                   if (cmd) {
                     setCommandHistory((prev) => {
-                      if (prev[0] === cmd) return prev;
-                      const updated = [cmd, ...prev.filter((c) => c !== cmd)].slice(0, 50);
+                      if (prev[0]?.command === cmd) return prev;
+                      const newItem: HistoryItem = { command: cmd, timestamp: Date.now() };
+                      const updated = [newItem, ...prev.filter((c) => c.command !== cmd)].slice(0, 50);
                       localStorage.setItem('filepilot_ssh_history', JSON.stringify(updated));
                       return updated;
                     });
@@ -1443,9 +1490,20 @@ export function SshTerminalPanel() {
           )}
         </div>
 
+        {/* Dynamic Resize Divider Drag-handle */}
+        {showMacroPanel && (
+          <div 
+            className="w-[5px] h-full cursor-col-resize hover:bg-[#00b857] active:bg-[#00b857] bg-slate-800/60 hover:opacity-100 opacity-80 transition-all shrink-0 flex items-center justify-center"
+            onMouseDown={handleResizeMouseDown}
+          />
+        )}
+
         {/* Side Macro Commands & History panel */}
         {showMacroPanel && (
-          <div className="w-56 border-l border-slate-800/80 bg-[#00121a] flex flex-col h-full shrink-0 select-none animate-slide-in">
+          <div 
+            style={{ width: sidebarWidth }}
+            className="border-l border-slate-800/80 bg-[#00121a] flex flex-col h-full shrink-0 select-none animate-slide-in"
+          >
             {/* Tab Selector Headers */}
             <div className="flex border-b border-slate-800/80">
               <button
@@ -1614,15 +1672,20 @@ export function SshTerminalPanel() {
                   {commandHistory.length === 0 ? (
                     <div className="text-center py-8 text-[9.5px] text-slate-500 italic">No typed history yet</div>
                   ) : (
-                    commandHistory.map((cmd, idx) => (
+                    commandHistory.map((item, idx) => (
                       <button
                         key={idx}
-                        onClick={() => runMacro(cmd)}
-                        className="w-full text-left px-2.5 py-1.5 bg-[#001e2b]/50 hover:bg-[#00b857]/10 border border-slate-800/50 hover:border-[#00b857]/30 rounded-lg text-slate-350 hover:text-[#00b857] transition-all font-mono text-[9px] truncate cursor-pointer flex items-center gap-1 group"
-                        title={`Click to execute: ${cmd}`}
+                        onClick={() => runMacro(item.command)}
+                        className="w-full text-left px-2.5 py-1.5 bg-[#001e2b]/50 hover:bg-[#00b857]/10 border border-slate-800/50 hover:border-[#00b857]/30 rounded-lg text-slate-350 hover:text-[#00b857] transition-all font-mono text-[9px] truncate cursor-pointer flex items-center justify-between group"
+                        title={`Click to execute: ${item.command}`}
                       >
-                        <Play size={7} className="text-slate-600 group-hover:text-[#00b857]" />
-                        <span className="truncate flex-1">{cmd}</span>
+                        <div className="flex items-center gap-1 min-w-0 flex-1 truncate">
+                          <Play size={7} className="text-slate-600 group-hover:text-[#00b857]" />
+                          <span className="truncate">{item.command}</span>
+                        </div>
+                        <span className="text-[7.5px] text-slate-500 font-sans group-hover:text-slate-400 pl-1 shrink-0">
+                          {new Date(item.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}
+                        </span>
                       </button>
                     ))
                   )}
