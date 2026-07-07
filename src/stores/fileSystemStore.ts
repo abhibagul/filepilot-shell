@@ -20,10 +20,11 @@ export interface FileSystemTab {
   selectedRemotePaths: Set<string>;
   activePane: 'local' | 'remote';
   localGitStatuses: Record<string, 'modified' | 'staged' | 'untracked' | null>;
-  type?: 'file-browser' | 'macro-editor' | 'macro-docs' | 'plugin-panel' | 'plugin-docs';
+  type?: 'file-browser' | 'macro-editor' | 'macro-docs' | 'plugin-panel' | 'plugin-docs' | 'ssh-macro-editor';
   macroScriptId?: string;
   pluginId?: string;
   pluginPanelId?: string;
+  sshMacroId?: string;
 }
 
 interface FileSystemState {
@@ -60,10 +61,13 @@ interface FileSystemState {
   setCommandPaletteOpen: (open: boolean) => void;
   filePaletteOpen: boolean;
   setFilePaletteOpen: (open: boolean) => void;
+  activeSshTabId: string | null;
+  setActiveSshTabId: (id: string | null) => void;
 
   // Actions
   addTab: (title?: string, connectionId?: string | null) => void;
   addMacroEditorTab: (scriptId: string, title: string) => void;
+  addSshMacroEditorTab: (macroId: string, title: string) => void;
   addMacroDocsTab: () => void;
   addPluginPanelTab: (pluginId: string, panelId: string, title: string) => void;
   addPluginDocsTab: () => void;
@@ -197,6 +201,8 @@ export const useFileSystemStore = create<FileSystemState>((set, get) => ({
   setCommandPaletteOpen: (open) => set({ commandPaletteOpen: open }),
   filePaletteOpen: false,
   setFilePaletteOpen: (open) => set({ filePaletteOpen: open }),
+  activeSshTabId: null,
+  setActiveSshTabId: (id) => set({ activeSshTabId: id }),
   toggleCompareActive: () => set((state) => ({ compareActive: !state.compareActive })),
   toggleSynchronizedBrowsing: () => set((state) => ({ synchronizedBrowsing: !state.synchronizedBrowsing })),
   setSearchOpen: (open) => set({ searchOpen: open }),
@@ -282,6 +288,44 @@ export const useFileSystemStore = create<FileSystemState>((set, get) => ({
         type: 'macro-editor',
         localGitStatuses: {},
         macroScriptId: scriptId,
+      };
+      return {
+        tabs: [...state.tabs, newTab],
+        activeTabId: newId,
+        ...newTab
+      };
+    });
+  },
+
+  addSshMacroEditorTab: (macroId, title) => {
+    set((state) => {
+      const existing = state.tabs.find(t => t.type === 'ssh-macro-editor' && t.sshMacroId === macroId);
+      if (existing) {
+        return {
+          activeTabId: existing.id,
+          ...existing
+        };
+      }
+      const newId = crypto.randomUUID();
+      const newTab: FileSystemTab = {
+        id: newId,
+        title: `SSH Macro: ${title}`,
+        connectionId: null,
+        leftConnectionId: null,
+        localPath: '',
+        remotePath: '',
+        localEntries: [],
+        remoteEntries: [],
+        localLoading: false,
+        remoteLoading: false,
+        localError: null,
+        remoteError: null,
+        selectedLocalPaths: new Set(),
+        selectedRemotePaths: new Set(),
+        activePane: 'local',
+        type: 'ssh-macro-editor',
+        localGitStatuses: {},
+        sshMacroId: macroId,
       };
       return {
         tabs: [...state.tabs, newTab],

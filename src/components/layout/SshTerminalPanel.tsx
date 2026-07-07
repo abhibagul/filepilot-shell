@@ -21,7 +21,8 @@ import {
   File as FileIcon,
   Zap,
   Download,
-  Check
+  Check,
+  FileCode
 } from 'lucide-react';
 
 import 'xterm/css/xterm.css';
@@ -40,6 +41,7 @@ interface TerminalTab {
 }
 
 interface MacroSnippet {
+  id?: string;
   label: string;
   command: string;
   category: string;
@@ -51,14 +53,14 @@ interface HistoryItem {
 }
 
 const DEFAULT_MACROS: MacroSnippet[] = [
-  { label: 'System Resource Monitor', command: 'top', category: 'Monitor' },
-  { label: 'Disk Space Usage', command: 'df -h', category: 'Monitor' },
-  { label: 'Network Port Status', command: 'ss -tulpn', category: 'Network' },
-  { label: 'Active Web Connections', command: 'netstat -anp | grep :80', category: 'Network' },
-  { label: 'Update Package List', command: 'sudo apt update', category: 'Admin' },
-  { label: 'Show OS Release Info', command: 'cat /etc/os-release', category: 'Admin' },
-  { label: 'Check Memory Usage', command: 'free -h', category: 'Monitor' },
-  { label: 'Show Listening Services', command: 'sudo lsof -i -P -n | grep LISTEN', category: 'Network' },
+  { id: 'sys-res', label: 'System Resource Monitor', command: 'top', category: 'Monitor' },
+  { id: 'disk-use', label: 'Disk Space Usage', command: 'df -h', category: 'Monitor' },
+  { id: 'net-port', label: 'Network Port Status', command: 'ss -tulpn', category: 'Network' },
+  { id: 'act-web', label: 'Active Web Connections', command: 'netstat -anp | grep :80', category: 'Network' },
+  { id: 'upd-pkg', label: 'Update Package List', command: 'sudo apt update', category: 'Admin' },
+  { id: 'os-info', label: 'Show OS Release Info', command: 'cat /etc/os-release', category: 'Admin' },
+  { id: 'mem-use', label: 'Check Memory Usage', command: 'free -h', category: 'Monitor' },
+  { id: 'lst-svc', label: 'Show Listening Services', command: 'sudo lsof -i -P -n | grep LISTEN', category: 'Network' },
 ];
 
 interface CommandSuggestion {
@@ -244,6 +246,11 @@ export function SshTerminalPanel() {
     }, keepaliveInterval * 1000);
     return () => clearInterval(timer);
   }, [keepaliveInterval, tabs]);
+
+  // Synchronize active SSH PTY tab ID to global store for access by Macro Editors
+  useEffect(() => {
+    useFileSystemStore.getState().setActiveSshTabId(activeTabId);
+  }, [activeTabId]);
 
   // Command typed history state
   const [commandHistory, setCommandHistory] = useState<HistoryItem[]>(() => {
@@ -673,11 +680,19 @@ export function SshTerminalPanel() {
   const [newMacroCmd, setNewMacroCmd] = useState('');
   const [newMacroCat, setNewMacroCat] = useState('Custom');
 
+  // Reload macros list from localStorage whenever sidebar tab is displayed or macros are updated
   useEffect(() => {
     const saved = localStorage.getItem('filepilot_ssh_macros');
     if (saved) {
       try {
-        setMacros(JSON.parse(saved));
+        const parsed = JSON.parse(saved);
+        const migrated = parsed.map((m: any) => {
+          if (!m.id) {
+            return { ...m, id: crypto.randomUUID() };
+          }
+          return m;
+        });
+        setMacros(migrated);
       } catch {
         setMacros(DEFAULT_MACROS);
       }
@@ -685,11 +700,12 @@ export function SshTerminalPanel() {
       setMacros(DEFAULT_MACROS);
       localStorage.setItem('filepilot_ssh_macros', JSON.stringify(DEFAULT_MACROS));
     }
-  }, []);
+  }, [sidebarTab, editingMacros, activeTabId]);
 
   const handleAddMacro = () => {
     if (!newMacroLabel.trim() || !newMacroCmd.trim()) return;
     const newItem: MacroSnippet = {
+      id: crypto.randomUUID(),
       label: newMacroLabel.trim(),
       command: newMacroCmd,
       category: newMacroCat,
@@ -1589,6 +1605,13 @@ export function SshTerminalPanel() {
                         </div>
                       </div>
                     </div>
+                    <button
+                      onClick={() => useFileSystemStore.getState().addSshMacroEditorTab('', 'New Macro')}
+                      className="w-full py-1.5 bg-[#00b857]/15 hover:bg-[#00b857]/25 text-[#00b857] hover:text-white border border-[#00b857]/30 transition-all font-bold text-[9px] uppercase rounded-lg cursor-pointer flex items-center justify-center gap-1.5"
+                    >
+                      <FileCode size={11} />
+                      <span>Create in Code Editor Tab</span>
+                    </button>
 
                     {/* Manage List */}
                     <div className="space-y-1.5">
@@ -1600,13 +1623,22 @@ export function SshTerminalPanel() {
                               <span className="text-[9.5px] font-bold text-slate-300 truncate">{m.label}</span>
                               <span className="text-[8px] font-mono text-slate-500 truncate">{m.command}</span>
                             </div>
-                            <button
-                              onClick={() => handleDeleteMacro(idx)}
-                              className="p-1 rounded hover:bg-slate-800 text-slate-500 hover:text-red-400 border-none bg-transparent cursor-pointer shrink-0 opacity-60 group-hover:opacity-100 transition-opacity"
-                              title="Delete Macro"
-                            >
-                              <Trash2 size={10} />
-                            </button>
+                            <div className="flex items-center gap-1 shrink-0">
+                              <button
+                                onClick={() => useFileSystemStore.getState().addSshMacroEditorTab(m.id || '', m.label)}
+                                className="p-1 rounded hover:bg-slate-800 text-slate-500 hover:text-white border-none bg-transparent cursor-pointer opacity-60 group-hover:opacity-100 transition-opacity"
+                                title="Open in Code Editor Tab"
+                              >
+                                <FileCode size={10} />
+                              </button>
+                              <button
+                                onClick={() => handleDeleteMacro(idx)}
+                                className="p-1 rounded hover:bg-slate-800 text-slate-500 hover:text-red-400 border-none bg-transparent cursor-pointer opacity-60 group-hover:opacity-100 transition-opacity"
+                                title="Delete Macro"
+                              >
+                                <Trash2 size={10} />
+                              </button>
+                            </div>
                           </div>
                         ))}
                       </div>

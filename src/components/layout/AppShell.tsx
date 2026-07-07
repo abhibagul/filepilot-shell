@@ -25,6 +25,7 @@ import { MacroEditorTabPane } from './MacroEditorTabPane';
 import { MacroDocsTabPane } from './MacroDocsTabPane';
 import { PluginPanelTabPane } from './PluginPanelTabPane';
 import { PluginDocsTabPane } from './PluginDocsTabPane';
+import { SshMacroEditorTabPane } from './SshMacroEditorTabPane';
 
 import { useThemeStore } from '../../stores/themeStore';
 
@@ -244,6 +245,9 @@ export function AppShell() {
             }
             if (activeTab?.type === 'plugin-docs') {
               return <PluginDocsTabPane key={activeTab.id} />;
+            }
+            if (activeTab?.type === 'ssh-macro-editor') {
+              return <SshMacroEditorTabPane key={activeTab.id} tab={activeTab} />;
             }
             return (() => {
               const showBottom = showMessageLog || showTransferPanel;
