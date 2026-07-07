@@ -21,14 +21,14 @@ pub struct SshTerminalResult {
     pub new_dir: String,
 }
 
-async fn has_master_password(pool: &sqlx::SqlitePool) -> bool {
+pub(crate) async fn has_master_password(pool: &sqlx::SqlitePool) -> bool {
     let row = sqlx::query("SELECT value FROM app_settings WHERE key = 'master_password_verify'")
         .fetch_optional(pool)
         .await;
     matches!(row, Ok(Some(_)))
 }
 
-async fn get_or_create_ssh_session(
+pub(crate) async fn get_or_create_ssh_session(
     state: &State<'_, AppState>,
     credentials: &SshCredentials,
 ) -> Result<Arc<Mutex<crate::state::SshSessionState>>, String> {
@@ -42,18 +42,36 @@ async fn get_or_create_ssh_session(
     };
 
     if let Some(s) = existing_sess {
-        Ok(s)
-    } else {
-        // Create new session
-        let port = credentials.port.unwrap_or(22);
-        let host_addr = format!("{}:{}", credentials.host, port);
+        let lock = s.lock().await;
+        let is_alive = lock.session.authenticated() && lock.session.keepalive_send().is_ok();
+        if is_alive {
+            drop(lock);
+            return Ok(s);
+        } else {
+            // Remove the dead session from cache
+            drop(lock);
+            let mut sessions = state.ssh_sessions.write().await;
+            sessions.remove(&key);
+        }
+    }
+
+    // Create new session
+    let port = credentials.port.unwrap_or(22);
+    let host_addr = format!("{}:{}", credentials.host, port);
+    
+    use std::net::ToSocketAddrs;
+    let socket_addr = host_addr.to_socket_addrs()
+        .map_err(|e| format!("Failed to resolve host address {}: {}", host_addr, e))?
+        .next()
+        .ok_or_else(|| format!("Could not resolve host {}", host_addr))?;
         
-        let tcp = TcpStream::connect(&host_addr)
-            .map_err(|e| format!("Failed to connect to host {}: {}", host_addr, e))?;
-            
-        let mut sess = Session::new().unwrap();
-        sess.set_tcp_stream(tcp.try_clone().unwrap());
-        sess.handshake().map_err(|e| format!("SSH Handshake failed: {}", e))?;
+    let tcp = TcpStream::connect_timeout(&socket_addr, std::time::Duration::from_secs(5))
+        .map_err(|e| format!("Failed to connect to host {}: {}", host_addr, e))?;
+        
+    let mut sess = Session::new().unwrap();
+    sess.set_tcp_stream(tcp.try_clone().unwrap());
+    sess.handshake().map_err(|e| format!("SSH Handshake failed: {}", e))?;
+    sess.set_keepalive(false, 10);
 
         let mut authenticated = false;
         
@@ -125,7 +143,6 @@ async fn get_or_create_ssh_session(
         let mut sessions = state.ssh_sessions.write().await;
         sessions.insert(key.clone(), new_sess.clone());
         Ok(new_sess)
-    }
 }
 
 #[tauri::command]
@@ -139,6 +156,7 @@ pub async fn execute_ssh_command(
 
     let sess_arc = get_or_create_ssh_session(&state, &credentials).await?;
     let mut lock = sess_arc.lock().await;
+    lock.session.set_blocking(true);
 
     // Run command on the session
     let run_cmd = |session: &Session| -> Result<String, String> {
@@ -210,6 +228,7 @@ pub async fn execute_ssh_terminal_command(
 
     let sess_arc = get_or_create_ssh_session(&state, &credentials).await?;
     let mut lock = sess_arc.lock().await;
+    lock.session.set_blocking(true);
 
     // Run command on the session
     let run_cmd = |session: &Session| -> Result<SshTerminalResult, String> {
@@ -286,4 +305,19 @@ pub async fn get_ssh_history(
     } else {
         Ok(Vec::new())
     }
+}
+
+#[tauri::command]
+pub async fn clear_ssh_history(
+    state: State<'_, AppState>,
+    host: String,
+    username: Option<String>,
+) -> Result<(), String> {
+    let key = format!("{}@{}", username.as_deref().unwrap_or("root"), host);
+    let sessions = state.ssh_sessions.read().await;
+    if let Some(sess_arc) = sessions.get(&key) {
+        let mut lock = sess_arc.lock().await;
+        lock.history.clear();
+    }
+    Ok(())
 }

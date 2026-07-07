@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Terminal } from 'xterm';
 import { FitAddon } from 'xterm-addon-fit';
 import { useConnectionStore } from '../../stores/connectionStore';
+import { useFileSystemStore } from '../../stores/fileSystemStore';
 import { invoke } from '@tauri-apps/api/core';
 import { 
   Globe, 
@@ -11,109 +12,261 @@ import {
   Sliders, 
   Trash2, 
   Plug, 
-  AlertCircle 
+  AlertCircle,
+  Plus,
+  X,
+  Play,
+  Settings,
+  ChevronRight,
+  Monitor
 } from 'lucide-react';
 
-// Require xterm CSS
 import 'xterm/css/xterm.css';
 
-type ConnectionStatus = 'connected' | 'disconnected' | 'connecting';
+interface TerminalTab {
+  id: string;
+  name: string;
+  host: string;
+  port: string;
+  user: string;
+  pass: string;
+  connectionStatus: 'connected' | 'disconnected' | 'connecting';
+  currentDir: string;
+  homeDir?: string;
+}
+
+interface MacroSnippet {
+  label: string;
+  command: string;
+  category: string;
+}
+
+const DEFAULT_MACROS: MacroSnippet[] = [
+  { label: 'System Resource Monitor', command: 'top', category: 'Monitor' },
+  { label: 'Disk Space Usage', command: 'df -h', category: 'Monitor' },
+  { label: 'Network Port Status', command: 'ss -tulpn', category: 'Network' },
+  { label: 'Active Web Connections', command: 'netstat -anp | grep :80', category: 'Network' },
+  { label: 'Update Package List', command: 'sudo apt update', category: 'Admin' },
+  { label: 'Show OS Release Info', command: 'cat /etc/os-release', category: 'Admin' },
+  { label: 'Check Memory Usage', command: 'free -h', category: 'Monitor' },
+  { label: 'Show Listening Services', command: 'sudo lsof -i -P -n | grep LISTEN', category: 'Network' },
+];
+
+const getHomePrefix = (username: string, homeDir?: string) => {
+  if (homeDir) return homeDir;
+  const user = username || 'root';
+  return user === 'root' ? '/root' : `/home/${user}`;
+};
+
+const translateSshToSftp = (sshPath: string, username: string, homeDir: string | undefined, currentSftpPath: string) => {
+  const prefix = getHomePrefix(username, homeDir);
+  const isChrooted = currentSftpPath && !currentSftpPath.startsWith(prefix);
+  
+  if (isChrooted && sshPath.startsWith(prefix)) {
+    let relative = sshPath.slice(prefix.length).trim();
+    if (!relative.startsWith('/')) {
+      relative = '/' + relative;
+    }
+    return relative.replace(/\/+/g, '/').replace(/(?!^\/)\/$/, '') || '/';
+  }
+  return sshPath;
+};
+
+const translateSftpToSsh = (sftpPath: string, username: string, homeDir: string | undefined) => {
+  const prefix = getHomePrefix(username, homeDir);
+  const isChrooted = sftpPath && !sftpPath.startsWith(prefix);
+  
+  if (isChrooted) {
+    return `${prefix}/${sftpPath}`.replace(/\/+/g, '/').replace(/(?!^\/)\/$/, '');
+  }
+  return sftpPath;
+};
 
 export function SshTerminalPanel() {
   const terminalRef = useRef<HTMLDivElement>(null);
-  const xtermRef = useRef<Terminal | null>(null);
-  const fitAddonRef = useRef<FitAddon | null>(null);
+  const terminalsRef = useRef<Record<string, { term: Terminal; fit: FitAddon; unlisten?: () => void }>>({});
 
   const activeConnection = useConnectionStore((s) => s.activeConnection);
   const lastConnectRequest = useConnectionStore((s) => s.lastConnectRequest);
+  const remotePath = useFileSystemStore((s) => s.remotePath);
 
-  // Connection configurations
-  const [sshHost, setSshHost] = useState(lastConnectRequest?.host || '');
-  const [sshPort, setSshPort] = useState(
-    lastConnectRequest
-      ? (lastConnectRequest.protocol.toLowerCase() === 'sftp'
-          ? String(lastConnectRequest.port || 22)
-          : '22')
-      : '22'
-  );
-  const [sshUser, setSshUser] = useState(lastConnectRequest?.username || 'root');
-  const [sshPass, setSshPass] = useState(lastConnectRequest?.password || '');
+  // Multi-tab state
+  const [tabs, setTabs] = useState<TerminalTab[]>([]);
+  const [activeTabId, setActiveTabId] = useState<string | null>(null);
+
+  // Settings Drawer states (tied to the active tab values)
+  const [sshHost, setSshHost] = useState('');
+  const [sshPort, setSshPort] = useState('22');
+  const [sshUser, setSshUser] = useState('root');
+  const [sshPass, setSshPass] = useState('');
+  const [showSettings, setShowSettings] = useState(false);
+
+  // Macro panel state
+  const [showMacroPanel, setShowMacroPanel] = useState(true);
+  const [autoFollow, setAutoFollow] = useState(true);
+  const [syncSftpToSsh, setSyncSftpToSsh] = useState(true);
+
+  // Editing tab name state
+  const [editingTabId, setEditingTabId] = useState<string | null>(null);
+  const [editTabValue, setEditTabValue] = useState('');
+
+  const connTriggerRef = useRef<Record<string, number>>({});
   const [connTrigger, setConnTrigger] = useState(0);
 
-  const [connectionStatus, setConnectionStatus] = useState<ConnectionStatus>('disconnected');
-  const [showSettings, setShowSettings] = useState(!lastConnectRequest);
+  const lastHostRef = useRef<string | null>(null);
 
-  // Shell persistence & command history states
-  const [currentDir, setCurrentDir] = useState('~');
-  const [history, setHistory] = useState<string[]>([]);
-  const [historyIndex, setHistoryIndex] = useState(0);
-
-  const currentDirRef = useRef('~');
-  const historyRef = useRef<string[]>([]);
-  const historyIndexRef = useRef(0);
-  const sshHostRef = useRef(lastConnectRequest?.host || '');
-  const sshPortRef = useRef(
-    lastConnectRequest
-      ? (lastConnectRequest.protocol.toLowerCase() === 'sftp'
-          ? String(lastConnectRequest.port || 22)
-          : '22')
-      : '22'
-  );
-  const sshUserRef = useRef(lastConnectRequest?.username || 'root');
-  const sshPassRef = useRef(lastConnectRequest?.password || '');
-
+  // Auto-provision and connect tab on connection request changes
   useEffect(() => {
-    currentDirRef.current = currentDir;
-  }, [currentDir]);
+    if (lastConnectRequest && lastConnectRequest.protocol.toLowerCase() === 'sftp') {
+      const currentReqKey = `${lastConnectRequest.username || 'root'}@${lastConnectRequest.host}:${lastConnectRequest.port || 22}`;
+      if (lastHostRef.current === currentReqKey) return;
+      lastHostRef.current = currentReqKey;
 
-  useEffect(() => {
-    historyRef.current = history;
-    historyIndexRef.current = historyIndex;
-  }, [history, historyIndex]);
+      setTabs((prev) => {
+        const exists = prev.some(
+          (t) =>
+            t.host === lastConnectRequest.host &&
+            t.user === (lastConnectRequest.username || 'root')
+        );
+        if (exists) {
+          const tab = prev.find(
+            (t) =>
+              t.host === lastConnectRequest.host &&
+              t.user === (lastConnectRequest.username || 'root')
+          );
+          if (tab) {
+            setActiveTabId(tab.id);
+          }
+          return prev;
+        }
 
-  useEffect(() => {
-    sshHostRef.current = sshHost;
-    sshPortRef.current = sshPort;
-    sshUserRef.current = sshUser;
-    sshPassRef.current = sshPass;
-  }, [sshHost, sshPort, sshUser, sshPass]);
-
-  // Load history on mount or reconnect
-  useEffect(() => {
-    if (sshHost && sshUser) {
-      invoke<string[]>('get_ssh_history', { host: sshHost, username: sshUser })
-        .then((backendHistory) => {
-          const commands = backendHistory
-            .filter(line => line.startsWith('ssh:') && line.includes('$ '))
-            .map(line => line.split('$ ').slice(1).join('$ '));
-          setHistory(commands);
-          setHistoryIndex(commands.length);
-        })
-        .catch(() => {});
-    }
-  }, [sshHost, sshUser, connTrigger]);
-
-  // Sync inputs on remote connection change
-  useEffect(() => {
-    if (lastConnectRequest) {
-      setSshHost(lastConnectRequest.host);
-      setSshPort(
-        lastConnectRequest.protocol.toLowerCase() === 'sftp'
-          ? String(lastConnectRequest.port || 22)
-          : '22'
-      );
-      setSshUser(lastConnectRequest.username || 'root');
-      setSshPass(lastConnectRequest.password || '');
-      // Auto-collapse settings if we successfully auto-sync an active connection
-      setShowSettings(false);
-    } else {
+        const tabId = crypto.randomUUID();
+        const newTab: TerminalTab = {
+          id: tabId,
+          name: `${lastConnectRequest.username || 'root'}@${lastConnectRequest.host}`,
+          host: lastConnectRequest.host,
+          port: String(lastConnectRequest.port || 22),
+          user: lastConnectRequest.username || 'root',
+          pass: lastConnectRequest.password || '',
+          connectionStatus: 'disconnected',
+          currentDir: '~',
+        };
+        setActiveTabId(tabId);
+        setShowSettings(false);
+        return [...prev, newTab];
+      });
+    } else if (tabs.length === 0) {
+      // Spawn empty default tab if no active sftp connection is present and tabs are empty
+      const tabId = crypto.randomUUID();
+      const newTab: TerminalTab = {
+        id: tabId,
+        name: 'New Session',
+        host: '',
+        port: '22',
+        user: 'root',
+        pass: '',
+        connectionStatus: 'disconnected',
+        currentDir: '~',
+      };
+      setTabs([newTab]);
+      setActiveTabId(tabId);
       setShowSettings(true);
     }
   }, [lastConnectRequest]);
 
-  // Handle auto-fill from active connection
+  // Sync state helpers
+  const updateTabStatus = (tabId: string, status: 'connected' | 'disconnected' | 'connecting') => {
+    setTabs((prev) =>
+      prev.map((t) => (t.id === tabId ? { ...t, connectionStatus: status } : t))
+    );
+  };
+
+  const updateTabDirectory = (tabId: string, dir: string) => {
+    setTabs((prev) =>
+      prev.map((t) => (t.id === tabId ? { ...t, currentDir: dir } : t))
+    );
+  };
+
+  const handleAddTab = () => {
+    const tabId = crypto.randomUUID();
+    const newTab: TerminalTab = {
+      id: tabId,
+      name: 'New Session',
+      host: lastConnectRequest?.host || '',
+      port: lastConnectRequest?.protocol.toLowerCase() === 'sftp' ? String(lastConnectRequest.port || 22) : '22',
+      user: lastConnectRequest?.username || 'root',
+      pass: lastConnectRequest?.password || '',
+      connectionStatus: 'disconnected',
+      currentDir: '~',
+    };
+    setTabs([...tabs, newTab]);
+    setActiveTabId(tabId);
+    setShowSettings(true);
+  };
+
+  const handleCloseTab = (tabId: string) => {
+    // Shutdown PTY on backend
+    invoke('close_ssh_pty', { tabId }).catch(() => {});
+
+    // Clean up local listeners and instance
+    const session = terminalsRef.current[tabId];
+    if (session) {
+      if (session.unlisten) session.unlisten();
+      session.term.dispose();
+      delete terminalsRef.current[tabId];
+    }
+    if (connTriggerRef.current[tabId]) {
+      delete connTriggerRef.current[tabId];
+    }
+
+    const tabIndex = tabs.findIndex((t) => t.id === tabId);
+    const newTabs = tabs.filter((t) => t.id !== tabId);
+    setTabs(newTabs);
+
+    if (activeTabId === tabId) {
+      if (newTabs.length > 0) {
+        const nextActiveIndex = Math.max(0, tabIndex - 1);
+        setActiveTabId(newTabs[nextActiveIndex].id);
+      } else {
+        setActiveTabId(null);
+      }
+    }
+  };
+
+  const handleApplySettings = () => {
+    if (!activeTabId) return;
+    setTabs((prev) =>
+      prev.map((t) =>
+        t.id === activeTabId
+          ? {
+              ...t,
+              host: sshHost,
+              port: sshPort,
+              user: sshUser,
+              pass: sshPass,
+              name: sshHost ? `${sshUser}@${sshHost}` : 'New Session',
+              connectionStatus: 'disconnected',
+            }
+          : t
+      )
+    );
+
+    // Clean up old session instance
+    const oldSession = terminalsRef.current[activeTabId];
+    if (oldSession) {
+      if (oldSession.unlisten) oldSession.unlisten();
+      oldSession.term.dispose();
+      delete terminalsRef.current[activeTabId];
+    }
+
+    setShowSettings(false);
+    // Trigger reconnection
+    connTriggerRef.current[activeTabId] = (connTriggerRef.current[activeTabId] || 0) + 1;
+    setConnTrigger((t) => t + 1);
+  };
+
   const handleAutoFill = () => {
-    if (lastConnectRequest) {
+    if (lastConnectRequest && activeTabId) {
       setSshHost(lastConnectRequest.host);
       setSshPort(
         lastConnectRequest.protocol.toLowerCase() === 'sftp'
@@ -122,403 +275,572 @@ export function SshTerminalPanel() {
       );
       setSshUser(lastConnectRequest.username || 'root');
       setSshPass(lastConnectRequest.password || '');
-      setConnTrigger((t) => t + 1);
-      setShowSettings(false);
+    }
+  };
+
+  const handleSyncPath = () => {
+    const currentRemotePath = useFileSystemStore.getState().remotePath;
+    if (!activeTabId || !currentRemotePath) return;
+    const tab = tabs.find(t => t.id === activeTabId);
+    if (!tab) return;
+
+    const sshTarget = translateSftpToSsh(currentRemotePath, tab.user, tab.homeDir);
+    updateTabDirectory(activeTabId, sshTarget);
+    lastSyncPathRef.current = currentRemotePath;
+
+    // Send cd command to terminal to force it to align
+    const cdCmd = `cd "${sshTarget}"\n`;
+    const bytes = Array.from(new TextEncoder().encode(cdCmd));
+    invoke('write_ssh_input', { tabId: activeTabId, data: bytes }).catch(() => {});
+    
+    // Focus terminal
+    const session = terminalsRef.current[activeTabId];
+    if (session) {
+      session.term.focus();
     }
   };
 
   const handleClear = () => {
-    if (xtermRef.current) {
-      xtermRef.current.clear();
-      if (connectionStatus === 'connected') {
-        const promptStr = `\x1b[1;32mssh:${sshUser}@${sshHost}\x1b[0m:\x1b[1;34m${currentDir}\x1b[0m$ `;
-        xtermRef.current.write(promptStr);
+    if (activeTabId) {
+      const session = terminalsRef.current[activeTabId];
+      if (session) {
+        session.term.clear();
+        // Request clear history on backend for this session connection
+        const tab = tabs.find(t => t.id === activeTabId);
+        if (tab && tab.host) {
+          invoke('clear_ssh_history', { host: tab.host, username: tab.user }).catch(() => {});
+        }
       }
     }
   };
 
-  const handleReconnect = () => {
-    setConnTrigger((t) => t + 1);
+  const handleRenameTabSubmit = (tabId: string) => {
+    if (editTabValue.trim()) {
+      setTabs((prev) =>
+        prev.map((t) => (t.id === tabId ? { ...t, name: editTabValue.trim() } : t))
+      );
+    }
+    setEditingTabId(null);
   };
 
-  const inputBufferRef = useRef('');
+  const runMacro = (command: string) => {
+    if (!activeTabId) return;
+    const session = terminalsRef.current[activeTabId];
+    if (session && session.term) {
+      const fullCommand = command.endsWith('\n') ? command : `${command}\n`;
+      const bytes = Array.from(new TextEncoder().encode(fullCommand));
+      invoke('write_ssh_input', { tabId: activeTabId, data: bytes }).catch(() => {});
+      session.term.focus();
+    }
+  };
 
+  const lastSyncPathRef = useRef<string | null>(null);
+
+  // Estimate remote directory sync using client-side CLI parsing
+  const handleCdCommand = (cmd: string) => {
+    const trimmed = cmd.trim();
+    if (trimmed.startsWith('cd ') || trimmed === 'cd') {
+      let target = trimmed.slice(3).trim();
+      
+      // Clean target by removing wrapping single or double quotes
+      if ((target.startsWith('"') && target.endsWith('"')) || (target.startsWith("'") && target.endsWith("'"))) {
+        target = target.slice(1, -1);
+      }
+      target = target.replace(/^["']|["']$/g, '').trim();
+
+      const tab = tabs.find(t => t.id === activeTabId);
+      if (!tab) return;
+      
+      let newDir = tab.currentDir;
+      const currentRemotePath = useFileSystemStore.getState().remotePath || '/';
+      const homePath = translateSftpToSsh(currentRemotePath, tab.user, tab.homeDir);
+
+      if (!target || target === '~') {
+        newDir = homePath;
+      } else if (target === '..') {
+        if (newDir !== '/' && newDir !== homePath) {
+          const parts = newDir.split('/').filter(Boolean);
+          parts.pop();
+          newDir = '/' + parts.join('/');
+        } else {
+          newDir = '/';
+        }
+      } else if (target.startsWith('/')) {
+        newDir = target;
+      } else {
+        const base = newDir === '~' ? homePath : newDir;
+        newDir = base.endsWith('/') ? `${base}${target}` : `${base}/${target}`;
+      }
+
+      // Cleanup path formatting (remove double slashes and trailing slashes)
+      newDir = newDir.replace(/\/+/g, '/').replace(/(?!^\/)\/$/, '');
+      updateTabDirectory(activeTabId, newDir);
+
+      if (autoFollow && activeConnection) {
+        const sftpTarget = translateSshToSftp(newDir, tab.user, tab.homeDir, currentRemotePath);
+        lastSyncPathRef.current = sftpTarget;
+        useFileSystemStore.getState().navigateRemote(activeConnection.connection_id, sftpTarget).catch(() => {});
+      }
+    }
+  };
+
+  const tabsRef = useRef(tabs);
   useEffect(() => {
-    if (!terminalRef.current) return;
+    tabsRef.current = tabs;
+  }, [tabs]);
 
-    // Clear old DOM elements to prevent duplicate render nodes on re-renders
+  // Sync directory from SFTP panel to active SSH terminal PTY (Bi-directional follow)
+  useEffect(() => {
+    if (!syncSftpToSsh || !activeTabId || !remotePath) return;
+
+    // Check if the file browser is currently loading
+    const remoteLoading = useFileSystemStore.getState().remoteLoading;
+    if (remoteLoading) return;
+
+    const tab = tabsRef.current.find((t) => t.id === activeTabId);
+    if (!tab || tab.connectionStatus !== 'connected') return;
+
+    const sshTarget = translateSftpToSsh(remotePath, tab.user, tab.homeDir);
+    const normalizedRemote = sshTarget.replace(/\/+/g, '/').replace(/\/$/, '') || '/';
+    const normalizedTabDir = tab.currentDir.replace(/\/+/g, '/').replace(/\/$/, '') || '/';
+
+    if (normalizedRemote !== normalizedTabDir && lastSyncPathRef.current !== remotePath) {
+      lastSyncPathRef.current = remotePath;
+      updateTabDirectory(activeTabId, sshTarget);
+
+      // Send cd command to the terminal
+      const cdCmd = `cd "${sshTarget}"\n`;
+      const bytes = Array.from(new TextEncoder().encode(cdCmd));
+      invoke('write_ssh_input', { tabId: activeTabId, data: bytes }).catch(() => {});
+    }
+  }, [remotePath, syncSftpToSsh, activeTabId]);
+
+  // Update tab currentDir when remotePath first becomes available
+  useEffect(() => {
+    if (activeTabId && remotePath && remotePath !== '/') {
+      const tab = tabs.find(t => t.id === activeTabId);
+      if (tab) {
+        const sshTarget = translateSftpToSsh(remotePath, tab.user, tab.homeDir);
+        setTabs((prev) =>
+          prev.map((t) =>
+            t.id === activeTabId && (t.currentDir === '~' || t.currentDir === '/')
+              ? { ...t, currentDir: sshTarget }
+              : t
+          )
+        );
+      }
+    }
+  }, [remotePath, activeTabId, tabs]);
+
+  // Active PTY connection and terminal rehydration effect
+  useEffect(() => {
+    if (!terminalRef.current || !activeTabId) return;
+
+    // Clear DOM container
     terminalRef.current.innerHTML = '';
 
-    // Create Xterm instance
-    const term = new Terminal({
-      cursorBlink: true,
-      fontSize: 12,
-      fontFamily: "'JetBrains Mono', 'Fira Code', monospace",
-      theme: {
-        background: '#050b14', // Cyberpunk / Dracula dark
-        foreground: '#e2e8f0',
-        cursor: '#00ff66',
-        black: '#0f172a',
-        red: '#f87171',
-        green: '#4ade80',
-        yellow: '#facc15',
-        blue: '#60a5fa',
-        magenta: '#c084fc',
-        cyan: '#2dd4bf',
-        white: '#cbd5e1',
-      },
-    });
+    const tab = tabs.find((t) => t.id === activeTabId);
+    if (!tab) return;
 
-    const fitAddon = new FitAddon();
-    term.loadAddon(fitAddon);
-    term.open(terminalRef.current);
-    fitAddon.fit();
+    // Sync configure drawer inputs to currently active tab
+    setSshHost(tab.host);
+    setSshPort(tab.port);
+    setSshUser(tab.user);
+    setSshPass(tab.pass);
 
-    xtermRef.current = term;
-    fitAddonRef.current = fitAddon;
+    let session = terminalsRef.current[activeTabId];
 
-    setConnectionStatus('connecting');
-
-    if (!sshHost) {
-      term.writeln('\x1b[31mSSH Error: No remote connection configured.\x1b[0m');
-      term.writeln('\x1b[90mPlease enter credentials in the configuration panel above, or connect to an SFTP server first.\x1b[0m');
-      setConnectionStatus('disconnected');
-      return;
-    }
-
-    if (activeConnection && activeConnection.protocol.toLowerCase() !== 'sftp') {
-      term.writeln('\x1b[31mSSH Error: SSH Console is only supported on SFTP connections.\x1b[0m');
-      term.writeln('\x1b[90mFTP/FTPS and Cloud S3 storage do not support executing commands.\x1b[0m');
-      setConnectionStatus('disconnected');
-      return;
-    }
-
-    const credentials = {
-      host: sshHost,
-      port: parseInt(sshPort) || 22,
-      username: sshUser,
-      password: sshPass || undefined,
-      options: lastConnectRequest?.options || undefined,
-    };
-
-    term.writeln('\x1b[90mConnecting to remote host and verifying credentials...\x1b[0m');
-
-    invoke<{ output: string; new_dir: string }>('execute_ssh_terminal_command', {
-      credentials,
-      command: 'pwd',
-      currentDir: currentDirRef.current,
-    })
-      .then((res) => {
-        setConnectionStatus('connected');
-        if (res.new_dir) {
-          currentDirRef.current = res.new_dir;
-          setCurrentDir(res.new_dir);
-        }
-        
-        const freshPromptStr = `\x1b[1;32mssh:${sshUser}@${sshHost}\x1b[0m:\x1b[1;34m${currentDirRef.current}\x1b[0m$ `;
-
-        // Rehydrate history or print welcome screen
-        invoke<string[]>('get_ssh_history', { host: sshHost, username: sshUser })
-          .then((history) => {
-            if (history && history.length > 0) {
-              term.writeln('\x1b[90mRestored terminal session history:\x1b[0m');
-              for (const line of history) {
-                term.write(line.replace(/\r?\n/g, '\r\n'));
-                if (!line.endsWith('\r\n') && !line.endsWith('\n')) {
-                  term.write('\r\n');
-                }
-              }
-            } else {
-              term.writeln('\x1b[1;36mFilePilot Remote SSH Console Shell v0.2.0\x1b[0m');
-              term.writeln('\x1b[90mRunning interactive remote command bridge...\x1b[0m\r\n');
-            }
-            term.write(freshPromptStr);
-          })
-          .catch(() => {
-            term.writeln('\x1b[1;36mFilePilot Remote SSH Console Shell v0.2.0\x1b[0m');
-            term.writeln('\x1b[90mRunning interactive remote command bridge...\x1b[0m\r\n');
-            term.write(freshPromptStr);
-          });
-      })
-      .catch((err: any) => {
-        setConnectionStatus('disconnected');
-        term.writeln(`\x1b[31mSSH Connection failed: ${err.toString()}\x1b[0m`);
-        term.writeln('\x1b[90mPlease check your host IP, port, user, and password settings.\x1b[0m');
+    if (!session) {
+      // Create new xterm terminal
+      const term = new Terminal({
+        cursorBlink: true,
+        fontSize: 12,
+        fontFamily: "'JetBrains Mono', 'Fira Code', monospace",
+        theme: {
+          background: '#050b14',
+          foreground: '#e2e8f0',
+          cursor: '#00ff66',
+          black: '#0f172a',
+          red: '#f87171',
+          green: '#4ade80',
+          yellow: '#facc15',
+          blue: '#60a5fa',
+          magenta: '#c084fc',
+          cyan: '#2dd4bf',
+          white: '#cbd5e1',
+        },
       });
 
-    // History and Autocomplete helper functions
-    const handleHistoryUp = () => {
-      const historyList = historyRef.current;
-      if (historyList.length === 0) return;
-      
-      const len = inputBufferRef.current.length;
-      for (let i = 0; i < len; i++) {
-        xtermRef.current?.write('\b \b');
-      }
-      
-      let newIndex = historyIndexRef.current - 1;
-      if (newIndex < 0) newIndex = 0;
-      
-      setHistoryIndex(newIndex);
-      historyIndexRef.current = newIndex;
-      
-      const cmd = historyList[newIndex] || '';
-      inputBufferRef.current = cmd;
-      xtermRef.current?.write(cmd);
-    };
+      const fitAddon = new FitAddon();
+      term.loadAddon(fitAddon);
 
-    const handleHistoryDown = () => {
-      const historyList = historyRef.current;
-      
-      const len = inputBufferRef.current.length;
-      for (let i = 0; i < len; i++) {
-        xtermRef.current?.write('\b \b');
-      }
-      
-      let newIndex = historyIndexRef.current + 1;
-      if (newIndex >= historyList.length) {
-        newIndex = historyList.length;
-        setHistoryIndex(newIndex);
-        historyIndexRef.current = newIndex;
-        inputBufferRef.current = '';
-      } else {
-        setHistoryIndex(newIndex);
-        historyIndexRef.current = newIndex;
-        const cmd = historyList[newIndex] || '';
-        inputBufferRef.current = cmd;
-        xtermRef.current?.write(cmd);
-      }
-    };
-
-    const handleAutocomplete = async () => {
-      const buffer = inputBufferRef.current;
-      const words = buffer.split(' ');
-      const lastWord = words.pop() || '';
-      
-      try {
-        const credentials = {
-          host: sshHostRef.current,
-          port: parseInt(sshPortRef.current) || 22,
-          username: sshUserRef.current,
-          password: sshPassRef.current || undefined,
-        };
-        const lsCmd = currentDirRef.current === '~'
-          ? `ls -a1`
-          : `cd "${currentDirRef.current}" && ls -a1`;
-          
-        const output = await invoke<string>('execute_ssh_command', { credentials, command: lsCmd });
-        const files = output.split('\n').map(f => f.trim()).filter(f => f && f !== '.' && f !== '..');
-        
-        const matches = files.filter(f => f.toLowerCase().startsWith(lastWord.toLowerCase()));
-        
-        if (matches.length === 1) {
-          const completion = matches[0].slice(lastWord.length);
-          inputBufferRef.current += completion;
-          xtermRef.current?.write(completion);
-        } else if (matches.length > 1) {
-          xtermRef.current?.write('\r\n' + matches.join('   ') + '\r\n');
-          const promptStr = `\x1b[1;32mssh:${sshUserRef.current}@${sshHostRef.current}\x1b[0m:\x1b[1;34m${currentDirRef.current}\x1b[0m$ `;
-          xtermRef.current?.write(promptStr + inputBufferRef.current);
+      // Auto-copy on text selection
+      term.onSelectionChange(() => {
+        if (term.hasSelection()) {
+          const selectedText = term.getSelection();
+          navigator.clipboard.writeText(selectedText).catch(() => {});
         }
-      } catch {
-        // Ignore autocomplete failures
+      });
+
+      terminalsRef.current[activeTabId] = { term, fit: fitAddon };
+      session = terminalsRef.current[activeTabId];
+
+      term.open(terminalRef.current);
+      fitAddon.fit();
+
+      if (!tab.host) {
+        term.writeln('\x1b[31mSSH PTY Session Config Missing\x1b[0m');
+        term.writeln('\x1b[90mConfigure remote connection details above to start.\x1b[0m');
+        updateTabStatus(activeTabId, 'disconnected');
+        return;
       }
-    };
 
-    // Keystroke hook
-    term.onData(async (data) => {
-      if (!xtermRef.current) return;
+      updateTabStatus(activeTabId, 'connecting');
+      term.writeln('\x1b[90mConnecting to host and initiating PTY shell stream...\x1b[0m');
 
-      const code = data.charCodeAt(0);
-      const promptStr = `\x1b[1;32mssh:${sshUserRef.current}@${sshHostRef.current}\x1b[0m:\x1b[1;34m${currentDirRef.current}\x1b[0m$ `;
+      const credentials = {
+        host: tab.host,
+        port: parseInt(tab.port) || 22,
+        username: tab.user,
+        password: tab.pass || undefined,
+        options: lastConnectRequest?.options || undefined,
+      };
 
-      // Enter key
-      if (data === '\r' || data === '\n') {
-        const cmd = inputBufferRef.current.trim();
-        xtermRef.current.write('\r\n');
-        inputBufferRef.current = '';
+      invoke('start_ssh_pty_session', {
+        tabId: activeTabId,
+        credentials,
+        cols: term.cols,
+        rows: term.rows,
+      })
+        .then(() => {
+          updateTabStatus(activeTabId, 'connected');
+          term.writeln('\r\n\x1b[1;36mFilePilot Stateful PTY Console Established\x1b[0m');
+          term.writeln('\x1b[90mConnected. Double-click tab header to rename. Type "exit" to close.\x1b[0m\r\n');
 
-        if (!cmd) {
-          xtermRef.current.write(promptStr);
-          return;
-        }
+          // Auto-align directory on connection and force shell profile and color aliases (delayed to let shell initialize)
+          setTimeout(() => {
+            const currentRemotePath = useFileSystemStore.getState().remotePath;
+            if (currentRemotePath) {
+              const sshTarget = translateSftpToSsh(currentRemotePath, tab.user, tab.homeDir);
+              updateTabDirectory(activeTabId, sshTarget);
+              lastSyncPathRef.current = currentRemotePath;
+              const initCmd = `export TERM=xterm-256color; [ -f /etc/profile ] && . /etc/profile; [ -f ~/.bashrc ] && . ~/.bashrc; alias ls='ls --color=auto' 2>/dev/null; alias grep='grep --color=auto' 2>/dev/null; echo "===FP_HOME:\$HOME==="; cd "${sshTarget}"; clear\n`;
+              const initBytes = Array.from(new TextEncoder().encode(initCmd));
+              invoke('write_ssh_input', { tabId: activeTabId, data: initBytes }).catch(() => {});
+            } else {
+              const initCmd = `export TERM=xterm-256color; [ -f /etc/profile ] && . /etc/profile; [ -f ~/.bashrc ] && . ~/.bashrc; alias ls='ls --color=auto' 2>/dev/null; alias grep='grep --color=auto' 2>/dev/null; echo "===FP_HOME:\$HOME==="; clear\n`;
+              const initBytes = Array.from(new TextEncoder().encode(initCmd));
+              invoke('write_ssh_input', { tabId: activeTabId, data: initBytes }).catch(() => {});
+            }
+          }, 800);
 
-        if (cmd === 'clear' || cmd === 'cls') {
-          xtermRef.current.clear();
-          xtermRef.current.write(promptStr);
-          return;
-        }
+          // Hook PTY event listeners
+          import('@tauri-apps/api/event').then(async ({ listen }) => {
+            let stdoutAccumulator = '';
+            const unlistenStdout = await listen<number[]>(`ssh-stdout:${activeTabId}`, (event) => {
+              const bytes = event.payload;
+              term.write(new Uint8Array(bytes));
 
-        try {
-          xtermRef.current.write('\x1b[90mExecuting...\x1b[0m\r\n');
-          
-          const credentials = {
-            host: sshHostRef.current,
-            port: parseInt(sshPortRef.current) || 22,
-            username: sshUserRef.current,
-            password: sshPassRef.current || undefined,
-            options: lastConnectRequest?.options || undefined,
-          };
+              // Accumulate to parse home directory silently
+              const text = new TextDecoder().decode(new Uint8Array(bytes));
+              stdoutAccumulator += text;
+              if (stdoutAccumulator.includes('===FP_HOME:')) {
+                const match = stdoutAccumulator.match(/===FP_HOME:([^\s=]+)===/);
+                if (match && match[1]) {
+                  const homeDir = match[1].trim();
+                  setTabs((prev) =>
+                    prev.map((t) =>
+                      t.id === activeTabId
+                        ? { ...t, homeDir, currentDir: t.currentDir === '~' || t.currentDir === '/' || t.currentDir === getHomePrefix(t.user) ? homeDir : t.currentDir }
+                        : t
+                    )
+                  );
+                  stdoutAccumulator = ''; // Stop accumulating once found
+                }
+              }
+            });
 
-          const result = await invoke<{ output: string; new_dir: string }>('execute_ssh_terminal_command', {
-            credentials,
-            command: cmd,
-            currentDir: currentDirRef.current,
+            const unlistenClosed = await listen<void>(`ssh-closed:${activeTabId}`, () => {
+              updateTabStatus(activeTabId, 'disconnected');
+              term.writeln('\r\n\x1b[31mSSH Connection closed.\x1b[0m');
+            });
+
+            if (terminalsRef.current[activeTabId]) {
+              terminalsRef.current[activeTabId].unlisten = () => {
+                unlistenStdout();
+                unlistenClosed();
+              };
+            }
           });
-          
-          if (result.new_dir) {
-            currentDirRef.current = result.new_dir;
-            setCurrentDir(result.new_dir);
-          }
 
-          const formatted = result.output.replace(/\r?\n/g, '\r\n');
-          xtermRef.current.write(formatted);
-          if (!formatted.endsWith('\r\n') && formatted.length > 0) {
-            xtermRef.current.write('\r\n');
-          }
+          // Listen to OSC 7 directory changes (for servers that support it)
+          try {
+            term.parser.registerOscHandler(7, (data) => {
+              try {
+                if (data.startsWith('file://')) {
+                  const url = new URL(data);
+                  const path = url.pathname;
+                  if (path) {
+                    updateTabDirectory(activeTabId, path);
+                    if (autoFollow && activeConnection) {
+                      useFileSystemStore.getState().navigateRemote(activeConnection.connection_id, path).catch(() => {});
+                    }
+                  }
+                }
+              } catch {}
+              return true;
+            });
+          } catch {}
 
-          // Add to local history list
-          setHistory(prev => {
-            const next = [...prev, cmd];
-            setHistoryIndex(next.length);
-            return next;
+          // Redirect keyboard inputs to PTY
+          term.onData((data) => {
+            // Read command from screen buffer on Enter keypress (immediate read before cursor moves)
+            if (data === '\r' || data === '\n') {
+              const buffer = term.buffer.active;
+              const cmdLineIndex = buffer.cursorY + buffer.baseY;
+              const line = buffer.getLine(cmdLineIndex);
+              if (line) {
+                const lineText = line.translateToString(true);
+                const parts = lineText.split(/[\$#]\s*/);
+                if (parts.length > 1) {
+                  const cmd = parts[parts.length - 1].trim();
+                  handleCdCommand(cmd);
+                }
+              }
+            }
+
+            // Write keyboard input to PTY
+            const bytes = Array.from(new TextEncoder().encode(data));
+            invoke('write_ssh_input', { tabId: activeTabId, data: bytes }).catch(() => {});
           });
-        } catch (err: any) {
-          xtermRef.current.write(`\x1b[31mError: ${err.toString()}\x1b[0m\r\n`);
-          if (err.toString().toLowerCase().includes('connect') || err.toString().toLowerCase().includes('auth')) {
-            setConnectionStatus('disconnected');
-          }
-        }
 
-        const freshPromptStr = `\x1b[1;32mssh:${sshUserRef.current}@${sshHostRef.current}\x1b[0m:\x1b[1;34m${currentDirRef.current}\x1b[0m$ `;
-        xtermRef.current.write(freshPromptStr);
-      }
-      // Backspace
-      else if (code === 127 || data === '\b') {
-        if (inputBufferRef.current.length > 0) {
-          inputBufferRef.current = inputBufferRef.current.slice(0, -1);
-          xtermRef.current.write('\b \b');
-        }
-      }
-      // Ctrl+C
-      else if (code === 3) {
-        xtermRef.current.write('^C\r\n');
-        inputBufferRef.current = '';
-        xtermRef.current.write(promptStr);
-      }
-      // Tab key for autocompletion
-      else if (code === 9) {
-        handleAutocomplete();
-      }
-      // Escape / Arrow keys
-      else if (code === 27) {
-        if (data === '\u001b[A') {
-          handleHistoryUp();
-        } else if (data === '\u001b[B') {
-          handleHistoryDown();
-        }
-      }
-      // Printable characters
-      else if (code >= 32 && code < 127) {
-        inputBufferRef.current += data;
-        xtermRef.current.write(data);
-      }
-    });
+          // Resize PTY on window/panel layout changes
+          term.onResize(({ cols, rows }) => {
+            invoke('resize_ssh_pty', { tabId: activeTabId, cols, rows }).catch(() => {});
+          });
+        })
+        .catch((err: any) => {
+          updateTabStatus(activeTabId, 'disconnected');
+          term.writeln(`\r\n\x1b[31mSSH PTY Connection failed: ${err.toString()}\x1b[0m`);
+        });
+    } else {
+      // Re-attach existing active terminal to current container
+      session.term.open(terminalRef.current);
+      session.fit.fit();
+      session.term.focus();
+    }
 
     const resizeObserver = new ResizeObserver(() => {
       try {
-        fitAddon.fit();
+        const fit = terminalsRef.current[activeTabId]?.fit;
+        fit?.fit();
       } catch {}
     });
     resizeObserver.observe(terminalRef.current);
 
-    return () => {
-      term.dispose();
-      resizeObserver.disconnect();
+    const handleContextMenu = async (e: MouseEvent) => {
+      e.preventDefault();
+      try {
+        const text = await navigator.clipboard.readText();
+        if (text) {
+          const bytes = Array.from(new TextEncoder().encode(text));
+          invoke('write_ssh_input', { tabId: activeTabId, data: bytes }).catch(() => {});
+        }
+      } catch (err) {
+        console.error('Failed to read clipboard:', err);
+      }
     };
-  }, [activeConnection, connTrigger]);
 
-  const hasActiveSftp = lastConnectRequest && lastConnectRequest.protocol.toLowerCase() === 'sftp';
+    const container = terminalRef.current;
+    container?.addEventListener('contextmenu', handleContextMenu);
+
+    return () => {
+      resizeObserver.disconnect();
+      container?.removeEventListener('contextmenu', handleContextMenu);
+    };
+  }, [activeTabId, connTrigger]);
+
+  // Clean up all active sessions on component unmount
+  useEffect(() => {
+    return () => {
+      Object.keys(terminalsRef.current).forEach((tabId) => {
+        invoke('close_ssh_pty', { tabId }).catch(() => {});
+        const session = terminalsRef.current[tabId];
+        if (session) {
+          if (session.unlisten) session.unlisten();
+          session.term.dispose();
+        }
+      });
+      terminalsRef.current = {};
+    };
+  }, []);
+
+  const activeTab = tabs.find((t) => t.id === activeTabId);
 
   return (
-    <div className="w-full h-full bg-[#050b14] overflow-hidden flex flex-col relative text-[11px] text-text-primary">
+    <div className="w-full h-full bg-[#050b14] overflow-hidden flex flex-col relative text-[11px] text-text-primary select-none">
       
-      {/* Top Credentials configuration bar */}
-      <div className="flex items-center justify-between gap-3 px-4 py-2 bg-[#001e2b] border-b border-slate-800 text-slate-300 select-none flex-wrap shrink-0">
-        <div className="flex items-center gap-3">
-          <div className="flex items-center gap-1.5 text-white font-bold uppercase tracking-wider text-[10px]">
-            <TermIcon size={14} className="text-[#00b857]" />
-            <span>SSH Remote Console</span>
-          </div>
+      {/* Tabs Header bar */}
+      <div className="flex items-center justify-between px-3 bg-[#001721] border-b border-slate-800/80 shrink-0 select-none">
+        
+        {/* Tab row */}
+        <div className="flex items-center gap-1.5 overflow-x-auto py-1.5 scrollbar-thin">
+          {tabs.map((tab) => {
+            const isActive = tab.id === activeTabId;
+            const isEditing = editingTabId === tab.id;
+            
+            return (
+              <div
+                key={tab.id}
+                onClick={() => setActiveTabId(tab.id)}
+                onDoubleClick={() => {
+                  setEditingTabId(tab.id);
+                  setEditTabValue(tab.name);
+                }}
+                className={`group relative flex items-center gap-2 px-3 py-1.5 rounded-lg border transition-all duration-150 cursor-pointer ${
+                  isActive
+                    ? 'bg-[#001e2b] border-[#00b857]/45 text-[#00b857]'
+                    : 'bg-[#00121a]/60 border-slate-900 text-slate-400 hover:text-slate-200 hover:bg-[#001721]'
+                }`}
+              >
+                {/* Status dot */}
+                <span className={`h-1.5 w-1.5 rounded-full ${
+                  tab.connectionStatus === 'connected'
+                    ? 'bg-emerald-400 animate-pulse'
+                    : tab.connectionStatus === 'connecting'
+                    ? 'bg-amber-400 animate-pulse'
+                    : 'bg-red-400'
+                }`} />
 
-          {/* Connection Status Badge */}
-          {connectionStatus === 'connected' ? (
-            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 text-[8px] font-bold uppercase tracking-wider">
-              <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 animate-pulse" /> Connected
-            </span>
-          ) : connectionStatus === 'connecting' ? (
-            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-500/10 border border-amber-500/20 text-amber-400 text-[8px] font-bold uppercase tracking-wider">
-              <RefreshCw size={8} className="animate-spin text-amber-400" /> Connecting...
-            </span>
-          ) : (
-            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-red-500/10 border border-red-500/20 text-red-400 text-[8px] font-bold uppercase tracking-wider">
-              <span className="h-1.5 w-1.5 rounded-full bg-red-400" /> Disconnected
-            </span>
-          )}
+                {isEditing ? (
+                  <input
+                    type="text"
+                    value={editTabValue}
+                    onChange={(e) => setEditTabValue(e.target.value)}
+                    onBlur={() => handleRenameTabSubmit(tab.id)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') handleRenameTabSubmit(tab.id);
+                      if (e.key === 'Escape') setEditingTabId(null);
+                    }}
+                    autoFocus
+                    className="bg-[#001721] border border-[#00b857] text-slate-200 px-1 py-0.5 rounded text-[10px] w-20 focus:outline-none"
+                  />
+                ) : (
+                  <span className="font-semibold max-w-[110px] truncate text-[10px]">{tab.name}</span>
+                )}
+
+                {/* Close tab */}
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    handleCloseTab(tab.id);
+                  }}
+                  className="p-0.5 rounded hover:bg-slate-800 text-slate-500 hover:text-white border-none bg-transparent cursor-pointer ml-1 opacity-60 group-hover:opacity-100 transition-opacity"
+                >
+                  <X size={10} />
+                </button>
+              </div>
+            );
+          })}
+
+          <button
+            onClick={handleAddTab}
+            className="p-1.5 rounded-lg border border-dashed border-slate-700 hover:border-slate-500 text-slate-400 hover:text-white transition-all bg-transparent cursor-pointer flex items-center justify-center"
+            title="Open new SSH session tab"
+          >
+            <Plus size={12} />
+          </button>
         </div>
 
-        {/* Right toolbar controls */}
-        <div className="flex items-center gap-2">
-          {hasActiveSftp && (
+        {/* Console Controls */}
+        <div className="flex items-center gap-2.5">
+          {/* Sync Terminal -> Panel (Auto-Follow) */}
+          <label className="flex items-center gap-1.5 cursor-pointer select-none" title="Sync directory from SSH terminal to SFTP browser">
+            <input
+              type="checkbox"
+              checked={autoFollow}
+              onChange={(e) => setAutoFollow(e.target.checked)}
+              className="rounded border-slate-800 text-[#00b857] focus:ring-[#00b857]/30 bg-[#00121a] h-3.5 w-3.5 cursor-pointer"
+            />
+            <span className="text-[9px] font-extrabold text-slate-400 uppercase tracking-wide">Sync to Panel</span>
+          </label>
+
+          {/* Sync SFTP -> Terminal */}
+          <label className="flex items-center gap-1.5 mr-2 cursor-pointer select-none" title="Sync directory from SFTP browser to SSH terminal">
+            <input
+              type="checkbox"
+              checked={syncSftpToSsh}
+              onChange={(e) => setSyncSftpToSsh(e.target.checked)}
+              className="rounded border-slate-800 text-[#00b857] focus:ring-[#00b857]/30 bg-[#00121a] h-3.5 w-3.5 cursor-pointer"
+            />
+            <span className="text-[9px] font-extrabold text-slate-400 uppercase tracking-wide">Sync to SSH</span>
+          </label>
+
+          {activeTab && activeTab.connectionStatus === 'connected' && remotePath && (
+            <button
+              onClick={handleSyncPath}
+              className="px-2 py-1 bg-[#00b857]/15 hover:bg-[#00b857]/25 text-[#00b857] hover:text-white border border-[#00b857]/30 transition-all font-bold text-[9px] uppercase rounded-lg cursor-pointer flex items-center gap-1"
+              title="Force sync terminal directory to match the active SFTP browser directory"
+            >
+              <RefreshCw size={9} />
+              <span>Sync Path</span>
+            </button>
+          )}
+
+          {lastConnectRequest && lastConnectRequest.protocol.toLowerCase() === 'sftp' && (
             <button
               onClick={handleAutoFill}
-              className="px-2.5 py-1 bg-[#00b857]/15 hover:bg-[#00b857]/25 text-[#00b857] hover:text-white border border-[#00b857]/30 transition-all font-bold text-[9px] uppercase rounded-lg cursor-pointer flex items-center gap-1.5"
-              title="Sync credentials from active SFTP file browser connection"
+              className="px-2 py-1 bg-[#00b857]/15 hover:bg-[#00b857]/25 text-[#00b857] hover:text-white border border-[#00b857]/30 transition-all font-bold text-[9px] uppercase rounded-lg cursor-pointer flex items-center gap-1"
+              title="Sync connection settings from active SFTP session"
             >
-              <Plug size={10} />
-              <span>Sync SFTP Session</span>
+              <Plug size={9} />
+              <span>Sync SFTP</span>
             </button>
           )}
 
           <button
             onClick={() => setShowSettings(!showSettings)}
-            className={`px-2.5 py-1 rounded-lg border transition-all font-bold text-[9px] uppercase cursor-pointer flex items-center gap-1.5 bg-transparent ${
+            className={`p-1.5 rounded-lg border transition-all cursor-pointer flex items-center bg-transparent ${
               showSettings 
                 ? 'border-[#00b857] text-[#00b857] hover:bg-[#00b857]/10' 
-                : 'border-slate-700 hover:border-slate-600 text-slate-400 hover:text-white'
+                : 'border-slate-800 hover:border-slate-700 text-slate-400 hover:text-white'
             }`}
+            title="Configure connection"
           >
-            <Sliders size={10} />
-            <span>Configure</span>
+            <Sliders size={11} />
+          </button>
+
+          <button
+            onClick={() => setShowMacroPanel(!showMacroPanel)}
+            className={`p-1.5 rounded-lg border transition-all cursor-pointer flex items-center bg-transparent ${
+              showMacroPanel 
+                ? 'border-[#00b857] text-[#00b857] hover:bg-[#00b857]/10' 
+                : 'border-slate-800 hover:border-slate-700 text-slate-400 hover:text-white'
+            }`}
+            title="Toggle Quick commands bar"
+          >
+            <Monitor size={11} />
           </button>
 
           <div className="h-3 w-px bg-slate-800" />
 
           <button
             onClick={handleClear}
-            className="p-1.5 rounded-lg border border-slate-700 hover:border-slate-600 text-slate-400 hover:text-white transition-all bg-transparent cursor-pointer flex items-center"
-            title="Clear console output buffer"
+            className="p-1.5 rounded-lg border border-slate-800 hover:border-slate-700 text-slate-400 hover:text-white transition-all bg-transparent cursor-pointer flex items-center"
+            title="Clear console log buffer"
           >
-            <Trash2 size={12} />
-          </button>
-
-          <button
-            onClick={handleReconnect}
-            className="p-1.5 rounded-lg border border-slate-700 hover:border-slate-600 text-slate-400 hover:text-white transition-all bg-transparent cursor-pointer flex items-center"
-            title="Restart SSH Handshake"
-          >
-            <RefreshCw size={12} />
+            <Trash2 size={11} />
           </button>
         </div>
       </div>
 
-      {/* Collapsible Settings Drawer */}
-      {showSettings && (
+      {/* Settings Drawer */}
+      {showSettings && activeTab && (
         <div className="bg-[#001721] border-b border-slate-800 px-4 py-3 shrink-0 flex items-center gap-4 flex-wrap animate-scale-in shadow-inner select-none">
-          {/* Host */}
           <div className="flex items-center gap-2">
             <span className="text-[9px] font-bold text-slate-400 uppercase tracking-wider flex items-center gap-1">
-              <Globe size={11} className="text-slate-500" /> Host:
+              <Globe size={10} className="text-slate-500" /> Host:
             </span>
             <input
               type="text"
@@ -529,7 +851,6 @@ export function SshTerminalPanel() {
             />
           </div>
 
-          {/* Port */}
           <div className="flex items-center gap-2">
             <span className="text-[9px] font-bold text-slate-400 uppercase tracking-wider">Port:</span>
             <input
@@ -540,23 +861,19 @@ export function SshTerminalPanel() {
             />
           </div>
 
-          {/* User */}
           <div className="flex items-center gap-2">
-            <span className="text-[9px] font-bold text-slate-400 uppercase tracking-wider">
-              User:
-            </span>
+            <span className="text-[9px] font-bold text-slate-400 uppercase tracking-wider">User:</span>
             <input
               type="text"
               value={sshUser}
               onChange={(e) => setSshUser(e.target.value)}
-              className="w-28 px-2.5 py-1 bg-[#001e2b] border border-slate-800 hover:border-slate-750 focus:border-[#00b857] rounded-lg text-[10px] text-slate-200 focus:outline-none font-mono transition-all"
+              className="w-24 px-2.5 py-1 bg-[#001e2b] border border-slate-800 hover:border-slate-750 focus:border-[#00b857] rounded-lg text-[10px] text-slate-200 focus:outline-none font-mono transition-all"
             />
           </div>
 
-          {/* Password */}
           <div className="flex items-center gap-2">
             <span className="text-[9px] font-bold text-slate-400 uppercase tracking-wider flex items-center gap-1">
-              <Key size={11} className="text-slate-500" /> Password:
+              <Key size={10} className="text-slate-500" /> Password:
             </span>
             <input
               type="password"
@@ -567,29 +884,57 @@ export function SshTerminalPanel() {
             />
           </div>
 
-          {/* Connect Button inside panel */}
           <button
-            onClick={handleReconnect}
-            className="px-3.5 py-1.5 bg-[#00b857] hover:bg-[#009b46] text-white text-[10px] font-bold rounded-lg cursor-pointer border-none shadow-sm transition-all flex items-center gap-1.5 ml-auto"
+            onClick={handleApplySettings}
+            className="px-3.5 py-1.5 bg-[#00b857] hover:bg-[#009b46] text-white text-[9px] font-bold rounded-lg cursor-pointer border-none shadow-sm transition-all flex items-center gap-1 ml-auto uppercase"
           >
-            <RefreshCw size={11} />
-            <span>Apply Details</span>
+            <RefreshCw size={10} />
+            <span>Apply & Connect</span>
           </button>
         </div>
       )}
 
-      {/* Terminal Container */}
-      <div className="flex-1 w-full h-full p-3 bg-[#050b14] relative">
-        {connectionStatus === 'disconnected' && !sshHost && (
-          <div className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-2 bg-[#050b14]/90 p-6 text-center select-none">
-            <AlertCircle size={28} className="text-red-500 animate-bounce" />
-            <h3 className="text-xs font-bold text-white uppercase tracking-wider">No Active SSH Session</h3>
-            <p className="text-[10px] text-slate-400 max-w-xs leading-normal">
-              Please enter credentials in the configuration panel above, or click <strong>Sync SFTP Session</strong> to match the active file browser.
-            </p>
+      {/* Terminal Workspace + Macros panel layout */}
+      <div className="flex-1 flex w-full h-full min-h-0 relative">
+        {/* Terminal screen */}
+        <div className="flex-1 h-full p-3 bg-[#050b14] relative">
+          <div ref={terminalRef} className="w-full h-full" />
+        </div>
+
+        {/* Side Macro Commands panel */}
+        {showMacroPanel && (
+          <div className="w-56 border-l border-slate-800/80 bg-[#00121a] flex flex-col h-full shrink-0 select-none animate-slide-in">
+            <div className="px-3.5 py-2.5 border-b border-slate-800/80 text-[10px] font-extrabold uppercase text-slate-400 tracking-wider flex items-center justify-between">
+              <span>Quick Macros</span>
+              <Settings size={12} className="text-slate-500 hover:text-white cursor-pointer" />
+            </div>
+
+            <div className="flex-1 overflow-y-auto p-2 space-y-3.5 scrollbar-thin">
+              {/* Categorize macros */}
+              {['Monitor', 'Network', 'Admin'].map((cat) => {
+                const list = DEFAULT_MACROS.filter((m) => m.category === cat);
+                return (
+                  <div key={cat} className="space-y-1.5">
+                    <span className="text-[8.5px] font-extrabold text-slate-500 uppercase tracking-widest pl-1">{cat}</span>
+                    <div className="flex flex-col gap-1">
+                      {list.map((m, idx) => (
+                        <button
+                          key={idx}
+                          onClick={() => runMacro(m.command)}
+                          className="w-full text-left px-2 py-1.5 bg-[#001e2b] hover:bg-[#00b857]/10 border border-slate-800 hover:border-[#00b857]/30 rounded-lg text-slate-300 hover:text-[#00b857] transition-all font-semibold text-[9.5px] truncate cursor-pointer flex items-center gap-1 group"
+                          title={`Click to execute: ${m.command}`}
+                        >
+                          <Play size={8} className="text-slate-500 group-hover:text-[#00b857] transition-colors" />
+                          <span className="truncate flex-1">{m.label}</span>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
           </div>
         )}
-        <div ref={terminalRef} className="w-full h-full" />
       </div>
     </div>
   );

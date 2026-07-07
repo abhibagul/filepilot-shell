@@ -26,6 +26,16 @@ pub struct SshSessionState {
     pub history: Vec<String>,
 }
 
+pub struct SshPtySession {
+    #[allow(dead_code)]
+    pub session: ssh2::Session,
+    #[allow(dead_code)]
+    pub tcp: std::net::TcpStream,
+    pub channel: ssh2::Channel,
+    pub input_tx: tokio::sync::mpsc::Sender<Vec<u8>>,
+    pub cancel_tx: Option<tokio::sync::mpsc::Sender<()>>,
+}
+
 /// Application state shared across all Tauri commands.
 #[derive(Clone)]
 pub struct AppState {
@@ -41,6 +51,8 @@ pub struct AppState {
     pub master_password: Arc<RwLock<Option<String>>>,
     /// Active SSH sessions, keyed by "username@host:port".
     pub ssh_sessions: Arc<RwLock<HashMap<String, Arc<tokio::sync::Mutex<SshSessionState>>>>>,
+    /// Active SSH PTY terminal sessions, keyed by tab ID (UUID).
+    pub ssh_pty_sessions: Arc<RwLock<HashMap<String, Arc<tokio::sync::Mutex<SshPtySession>>>>>,
     /// Pending requests sent to frontend plugins, mapped by request UUID.
     pub plugin_requests: Arc<tokio::sync::Mutex<HashMap<String, tokio::sync::oneshot::Sender<Result<serde_json::Value, String>>>>>,
 }
@@ -54,6 +66,7 @@ impl AppState {
             global_speed_limit: Arc::new(AtomicU64::new(0)),
             master_password: Arc::new(RwLock::new(None)),
             ssh_sessions: Arc::new(RwLock::new(HashMap::new())),
+            ssh_pty_sessions: Arc::new(RwLock::new(HashMap::new())),
             plugin_requests: Arc::new(tokio::sync::Mutex::new(HashMap::new())),
         }
     }

@@ -460,6 +460,7 @@ export function Sidebar({ onConnect, onSettings, onShortcuts, onMigrate }: Sideb
               port: profile.port,
               username: profile.username,
               password: profile.credential_id || undefined,
+              options: profile.options,
             }, profile.id);
             const activeConn = useConnectionStore.getState().activeConnection;
             if (activeConn) {
@@ -973,6 +974,7 @@ function ProfileItem({
         port: profile.port,
         username: profile.username,
         password: profile.credential_id || undefined,
+        options: profile.options,
       }, profile.id);
     } catch (e) {
       console.error('Connection failed:', e);

@@ -340,9 +340,12 @@ impl TransferEngine {
             });
         }
 
-        // Flush writer
+        // Flush and shutdown writer to finalize transfer (especially important for cloud/S3 providers)
         writer.flush().await.map_err(|e| {
             crate::error::FilePilotError::Transfer(format!("Flush error: {}", e))
+        })?;
+        tokio::io::AsyncWriteExt::shutdown(&mut writer).await.map_err(|e| {
+            crate::error::FilePilotError::Transfer(format!("Shutdown error: {}", e))
         })?;
 
         // Drop writer to release file lock before backup or rename
@@ -664,6 +667,8 @@ impl TransferEngine {
 
                 tokio::io::AsyncWriteExt::flush(&mut writer).await
                     .map_err(|e| crate::error::FilePilotError::Transfer(format!("Parallel flush chunk {} error: {}", i, e)))?;
+                tokio::io::AsyncWriteExt::shutdown(&mut writer).await
+                    .map_err(|e| crate::error::FilePilotError::Transfer(format!("Parallel shutdown chunk {} error: {}", i, e)))?;
 
                 Ok::<(), crate::error::FilePilotError>(())
             });

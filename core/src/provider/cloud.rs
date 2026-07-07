@@ -70,7 +70,7 @@ impl TransferProvider for CloudProvider {
                 if let Some(endpoint) = config.options.get("endpoint") {
                     builder = builder.endpoint(endpoint);
                 }
-                if let Some(access_key) = config.options.get("access_key_id") {
+                if let Some(access_key) = config.username.as_deref().or_else(|| config.options.get("access_key_id").map(|s| s.as_str())) {
                     builder = builder.access_key_id(access_key);
                 }
                 if let Some(secret_key) = &config.credential_id {
@@ -136,20 +136,28 @@ impl TransferProvider for CloudProvider {
 
     async fn list_dir(&self, path: &str) -> Result<Vec<RemoteEntry>, ProviderError> {
         let op = self.op()?;
-        let normalized_path = if path.is_empty() || path == "." {
-            "/"
-        } else if !path.ends_with('/') {
-            &format!("{}/", path)
+        let normalized = normalize_path(path);
+        let normalized_path = if normalized.is_empty() {
+            "/".to_string()
+        } else if !normalized.ends_with('/') {
+            format!("{}/", normalized)
         } else {
-            path
+            normalized
         };
 
-        let entries_vec = op.list(normalized_path).await.map_err(|e| {
+        let entries_vec = op.list(&normalized_path).await.map_err(|e| {
             ProviderError::Protocol(format!("List directory: {}", e))
         })?;
 
         let mut entries = Vec::new();
         for entry in entries_vec {
+            // Skip the directory marker itself
+            let entry_path = entry.path().trim_end_matches('/');
+            let current_path = normalized_path.trim_end_matches('/');
+            if !current_path.is_empty() && entry_path == current_path {
+                continue;
+            }
+
             let name = entry.name().trim_end_matches('/').to_string();
             if name.is_empty() {
                 continue;
@@ -182,7 +190,8 @@ impl TransferProvider for CloudProvider {
 
     async fn mkdir(&self, path: &str, _recursive: bool) -> Result<(), ProviderError> {
         let op = self.op()?;
-        let normalized_path = if path.ends_with('/') { path.to_string() } else { format!("{}/", path) };
+        let normalized = normalize_path(path);
+        let normalized_path = if normalized.ends_with('/') { normalized } else { format!("{}/", normalized) };
         op.create_dir(&normalized_path).await.map_err(|e| {
             ProviderError::Io(std::io::Error::new(std::io::ErrorKind::Other, e))
         })?;
@@ -191,7 +200,8 @@ impl TransferProvider for CloudProvider {
 
     async fn rmdir(&self, path: &str, _recursive: bool) -> Result<(), ProviderError> {
         let op = self.op()?;
-        let normalized_path = if path.ends_with('/') { path.to_string() } else { format!("{}/", path) };
+        let normalized = normalize_path(path);
+        let normalized_path = if normalized.ends_with('/') { normalized } else { format!("{}/", normalized) };
         op.delete(&normalized_path).await.map_err(|e| {
             ProviderError::Io(std::io::Error::new(std::io::ErrorKind::Other, e))
         })?;
@@ -200,11 +210,12 @@ impl TransferProvider for CloudProvider {
 
     async fn stat(&self, path: &str) -> Result<RemoteEntry, ProviderError> {
         let op = self.op()?;
-        let meta = op.stat(path).await.map_err(|e| {
+        let normalized = normalize_path(path);
+        let meta = op.stat(&normalized).await.map_err(|e| {
             ProviderError::NotFound(format!("Stat path '{}': {}", path, e))
         })?;
 
-        let name = path.split('/').last().unwrap_or("").to_string();
+        let name = normalized.split('/').last().unwrap_or("").to_string();
         let entry_type = if meta.is_dir() {
             EntryType::Directory
         } else {
@@ -213,7 +224,7 @@ impl TransferProvider for CloudProvider {
 
         Ok(RemoteEntry {
             name,
-            path: path.to_string(),
+            path: normalized,
             entry_type,
             size: if meta.is_file() { Some(meta.content_length()) } else { None },
             modified: meta.last_modified().map(|t| t.into()),
@@ -228,10 +239,11 @@ impl TransferProvider for CloudProvider {
 
     async fn read_file(&self, path: &str, offset: u64) -> Result<ReadStream, ProviderError> {
         let op = self.op()?;
+        let normalized = normalize_path(path);
         
-        let size = op.stat(path).await.map(|m| m.content_length()).unwrap_or(0);
+        let size = op.stat(&normalized).await.map(|m| m.content_length()).unwrap_or(0);
         let reader = op
-            .reader(path)
+            .reader(&normalized)
             .await
             .map_err(|e| ProviderError::Io(std::io::Error::new(std::io::ErrorKind::Other, e)))?;
         
@@ -250,7 +262,8 @@ impl TransferProvider for CloudProvider {
         _total_size: Option<u64>,
     ) -> Result<WriteStream, ProviderError> {
         let op = self.op()?;
-        let writer = op.writer(path).await.map_err(|e| {
+        let normalized = normalize_path(path);
+        let writer = op.writer(&normalized).await.map_err(|e| {
             ProviderError::Io(std::io::Error::new(std::io::ErrorKind::Other, e))
         })?;
         
@@ -260,7 +273,8 @@ impl TransferProvider for CloudProvider {
 
     async fn delete_file(&self, path: &str) -> Result<(), ProviderError> {
         let op = self.op()?;
-        op.delete(path).await.map_err(|e| {
+        let normalized = normalize_path(path);
+        op.delete(&normalized).await.map_err(|e| {
             ProviderError::Io(std::io::Error::new(std::io::ErrorKind::Other, e))
         })?;
         Ok(())
@@ -268,17 +282,61 @@ impl TransferProvider for CloudProvider {
 
     async fn rename(&self, from: &str, to: &str) -> Result<(), ProviderError> {
         let op = self.op()?;
-        op.rename(from, to).await.map_err(|e| {
-            ProviderError::Io(std::io::Error::new(std::io::ErrorKind::Other, e))
-        })?;
+        let normalized_from = normalize_path(from);
+        let normalized_to = normalize_path(to);
+        if self.protocol == Protocol::S3 {
+            // S3 does not support native rename/move. Emulate with copy + delete.
+            op.copy(&normalized_from, &normalized_to).await.map_err(|e| {
+                ProviderError::Io(std::io::Error::new(std::io::ErrorKind::Other, e))
+            })?;
+            op.delete(&normalized_from).await.map_err(|e| {
+                ProviderError::Io(std::io::Error::new(std::io::ErrorKind::Other, e))
+            })?;
+        } else {
+            op.rename(&normalized_from, &normalized_to).await.map_err(|e| {
+                ProviderError::Io(std::io::Error::new(std::io::ErrorKind::Other, e))
+            })?;
+        }
         Ok(())
     }
 
     async fn copy(&self, from: &str, to: &str) -> Result<(), ProviderError> {
         let op = self.op()?;
-        op.copy(from, to).await.map_err(|e| {
+        let normalized_from = normalize_path(from);
+        let normalized_to = normalize_path(to);
+        op.copy(&normalized_from, &normalized_to).await.map_err(|e| {
             ProviderError::Io(std::io::Error::new(std::io::ErrorKind::Other, e))
         })?;
         Ok(())
     }
+}
+
+fn normalize_path(path: &str) -> String {
+    let mut p = path.trim();
+    if p.starts_with("./") {
+        p = &p[2..];
+    }
+    if p == "." {
+        p = "";
+    }
+    
+    // Resolve any internal "." segments
+    let mut resolved = String::new();
+    let parts = p.split('/');
+    for part in parts {
+        if part == "." || part.is_empty() {
+            continue;
+        }
+        if !resolved.is_empty() {
+            resolved.push('/');
+        }
+        resolved.push_str(part);
+    }
+    
+    // Preserve trailing slash if the original path had one (directories in WebDAV/S3)
+    if path.ends_with('/') && !resolved.ends_with('/') && !resolved.is_empty() {
+        resolved.push('/');
+    }
+    
+    resolved
 }

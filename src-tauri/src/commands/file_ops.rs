@@ -369,6 +369,7 @@ pub async fn write_file_content(
         use tokio::io::AsyncWriteExt;
         stream.write_all(&bytes).await.map_err(|e| e.to_string())?;
         stream.flush().await.map_err(|e| e.to_string())?;
+        stream.shutdown().await.map_err(|e| e.to_string())?;
     };
 
     emit_log(&app_handle, LogLevel::Response, &format!("wrote file content successfully to: {}", path));
@@ -561,6 +562,9 @@ pub async fn download_url_to_path(
     tokio::io::AsyncWriteExt::flush(&mut writer)
         .await
         .map_err(|e| format!("Flush error: {}", e))?;
+    tokio::io::AsyncWriteExt::shutdown(&mut writer)
+        .await
+        .map_err(|e| format!("Shutdown error: {}", e))?;
 
     Ok(())
 }

@@ -387,6 +387,7 @@ export function CommandPalette() {
           port: p.port,
           username: p.username,
           password: p.credential_id || undefined,
+          options: p.options,
         }, p.id);
         useFileSystemStore.getState().setActivePane('remote');
       } catch (err) {
