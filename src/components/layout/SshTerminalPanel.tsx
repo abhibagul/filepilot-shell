@@ -728,10 +728,10 @@ export function SshTerminalPanel() {
         theme: {
           background: '#050b14',
           foreground: '#e2e8f0',
-          cursor: '#00ff66',
+          cursor: '#00b857',
           black: '#0f172a',
           red: '#f87171',
-          green: '#4ade80',
+          green: '#00b857',
           yellow: '#facc15',
           blue: '#60a5fa',
           magenta: '#c084fc',
