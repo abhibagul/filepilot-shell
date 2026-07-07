@@ -716,7 +716,8 @@ export function SshTerminalPanel() {
       // Create new xterm terminal
       const term = new Terminal({
         cursorBlink: true,
-        fontSize: 12,
+        fontSize: 12.5,
+        lineHeight: 1.2,
         fontFamily: "'JetBrains Mono', 'Fira Code', monospace",
         theme: {
           background: '#050b14',
@@ -1201,7 +1202,7 @@ export function SshTerminalPanel() {
           {/* Autocomplete suggestions overlay */}
           {showSuggestions && suggestions.length > 0 && (
             <div
-              className="absolute z-50 bg-[#001721]/95 border border-[#113243] rounded-lg shadow-[0_0_30px_rgba(0,184,87,0.12)] p-1 max-h-48 overflow-y-auto w-80 backdrop-blur-md"
+              className="absolute z-50 bg-[#001721]/95 border border-[#113243] rounded-md shadow-[0_0_30px_rgba(0,184,87,0.12)] p-0 py-1 max-h-48 overflow-y-auto w-80 backdrop-blur-md"
               style={{
                 top: cursorPos.top,
                 left: cursorPos.left,
@@ -1212,7 +1213,7 @@ export function SshTerminalPanel() {
                 <div
                   key={item.value}
                   onMouseEnter={() => setActiveIndex(idx)}
-                  className={`flex items-center justify-between px-3 py-1.5 rounded-md text-[10.5px] cursor-pointer select-none transition-all border-l-[3px] font-sans ${
+                  className={`flex items-center justify-between px-3.5 py-1.5 rounded-none text-[10.5px] cursor-pointer select-none transition-all border-l-[3px] font-sans ${
                     idx === activeIndex
                       ? 'bg-[#002534] border-[#00b857] text-white shadow-inner'
                       : 'border-transparent text-slate-300 hover:bg-[#001017] hover:text-white'
