@@ -15,6 +15,8 @@ import {
   Edit2,
   Trash2,
   FolderPlus,
+  FilePlus,
+  Info,
   ShieldCheck,
   Eye,
   RefreshCw,
@@ -34,6 +36,7 @@ import { useModalStore } from '../../stores/modalStore';
 import { DiffViewerModal } from './DiffViewerModal';
 import { ChangePermissionsModal } from './ChangePermissionsModal';
 import { ImagePreviewModal } from './ImagePreviewModal';
+import { SinglePropertiesModal } from './SinglePropertiesModal';
 import { invoke } from '@tauri-apps/api/core';
 
 interface FileRowProps {
@@ -65,6 +68,7 @@ export function FileRow({
   const [isDiffOpen, setIsDiffOpen] = useState(false);
   const [imagePreviewOpen, setImagePreviewOpen] = useState(false);
   const [permissionsModalOpen, setPermissionsModalOpen] = useState(false);
+  const [propertiesOpen, setPropertiesOpen] = useState(false);
   const isImage = /\.(png|jpe?g|gif|webp|svg|ico|bmp)$/i.test(entry.name);
   const menuRef = useRef<HTMLDivElement>(null);
 
@@ -351,6 +355,33 @@ export function FileRow({
     } catch (err) {
       alert('Failed to create folder: ' + err);
     }
+  };
+
+  const handleNewFile = async () => {
+    setMenuOpen(false);
+    const name = await prompt('New File', 'Enter name for the new file:');
+    if (!name) return;
+
+    const parentPath = entry.entry_type === 'directory' 
+      ? entry.path 
+      : entry.path.substring(0, entry.path.lastIndexOf(entry.name));
+
+    const newPath = joinPath(parentPath, name, pane === 'local');
+    try {
+      await api.writeFileContent(connectionId, newPath, '');
+      if (pane === 'local') {
+        await refreshLocal();
+      } else {
+        await refreshRemote(connectionId);
+      }
+    } catch (err: any) {
+      alert('Failed to create file: ' + err.toString());
+    }
+  };
+
+  const handleProperties = () => {
+    setMenuOpen(false);
+    setPropertiesOpen(true);
   };
 
   const handleRefresh = () => {
@@ -727,6 +758,14 @@ export function FileRow({
           </button>
 
           <button
+            onClick={handleNewFile}
+            className="flex items-center gap-2 w-full px-3 py-1.5 hover:bg-brand-500 hover:text-white transition-colors text-left border-none bg-transparent cursor-pointer"
+          >
+            <FilePlus size={12} className="text-blue-500" />
+            <span>New File…</span>
+          </button>
+
+          <button
             onClick={handleRename}
             className="flex items-center gap-2 w-full px-3 py-1.5 hover:bg-brand-500 hover:text-white transition-colors text-left border-none bg-transparent cursor-pointer"
           >
@@ -759,6 +798,14 @@ export function FileRow({
           >
             <RefreshCw size={12} />
             <span>Refresh</span>
+          </button>
+
+          <button
+            onClick={handleProperties}
+            className="flex items-center gap-2 w-full px-3 py-1.5 hover:bg-brand-500 hover:text-white transition-colors text-left border-none bg-transparent cursor-pointer"
+          >
+            <Info size={12} className="text-cyan-500" />
+            <span>Properties</span>
           </button>
 
           <div className="border-t border-border my-1" />
@@ -818,6 +865,17 @@ export function FileRow({
           connectionId={connectionId}
           entry={entry}
           onSuccess={pane === 'local' ? refreshLocal : () => refreshRemote(connectionId)}
+        />,
+        document.body
+      )}
+      {propertiesOpen && createPortal(
+        <SinglePropertiesModal
+          isOpen={propertiesOpen}
+          onClose={() => setPropertiesOpen(false)}
+          entry={entry}
+          pane={pane}
+          connectionId={connectionId}
+          protocol={pane === 'local' ? 'Local' : activeConnection?.protocol.toUpperCase() || 'Remote'}
         />,
         document.body
       )}

@@ -307,20 +307,20 @@ function CreateJobModal({
       {/* Modal Box */}
       <form
         onSubmit={handleSubmit}
-        className="relative w-full max-w-md bg-white border border-[#d8e2e0] rounded-xl shadow-2xl overflow-hidden animate-fade-in text-xs flex flex-col max-h-[90vh]"
+        className="relative w-full max-w-md bg-[#001721] border border-slate-800 rounded-xl shadow-2xl overflow-hidden animate-fade-in text-xs flex flex-col max-h-[90vh] text-slate-200"
       >
         {/* Header */}
-        <div className="flex items-center justify-between px-5 py-4 border-b border-slate-100 bg-[#f9fbfa] shrink-0">
+        <div className="flex items-center justify-between px-5 py-4 border-b border-slate-800/80 bg-[#001017] shrink-0">
           <div className="flex items-center gap-2">
             <div className="p-1.5 rounded-lg bg-[#00b857]/10 text-[#00b857]">
               <Calendar size={15} />
             </div>
-            <span className="font-bold text-slate-800 text-xs uppercase tracking-wider">Create Scheduled Backup Task</span>
+            <span className="font-bold text-white text-xs uppercase tracking-wider">Create Scheduled Backup Task</span>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="p-1 rounded-lg hover:bg-slate-100 text-slate-400 hover:text-slate-600 transition-colors cursor-pointer border-none bg-transparent"
+            className="p-1 rounded-lg hover:bg-slate-850 text-slate-400 hover:text-white transition-colors cursor-pointer border-none bg-transparent"
           >
             <X size={15} />
           </button>
@@ -329,7 +329,7 @@ function CreateJobModal({
         {/* Scrollable Body */}
         <div className="p-5 space-y-4 overflow-y-auto scrollbar-thin">
           {error && (
-            <div className="flex items-start gap-2 p-3 rounded-lg bg-red-50 border border-red-100 text-red-600 animate-fade-in text-left">
+            <div className="flex items-start gap-2 p-3 rounded-lg bg-red-950/40 border border-red-900/50 text-red-400 animate-fade-in text-left">
               <AlertCircle size={14} className="shrink-0 mt-0.5" />
               <p className="text-xs leading-relaxed">{error}</p>
             </div>
@@ -337,7 +337,7 @@ function CreateJobModal({
 
           {/* Task Name */}
           <div>
-            <label className="block text-[10px] font-bold text-slate-500 uppercase tracking-wider mb-1.5">
+            <label className="block text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-1.5">
               Task Name
             </label>
             <input
@@ -345,7 +345,7 @@ function CreateJobModal({
               value={name}
               onChange={(e) => setName(e.target.value)}
               placeholder="e.g. Daily WebDAV Backup"
-              className="w-full px-3 py-2 bg-white border border-slate-200 hover:border-slate-350 rounded-lg text-slate-800 focus:outline-none focus:border-[#00b857] focus:ring-1 focus:ring-[#00b857]/20 transition-all duration-150 shadow-inner-sm"
+              className="w-full px-3 py-2 bg-[#001017] border border-slate-800 hover:border-slate-700 rounded-lg text-white placeholder-slate-600 focus:outline-none focus:border-[#00b857] focus:ring-1 focus:ring-[#00b857]/20 transition-all duration-150 shadow-inner"
               required
             />
           </div>
@@ -353,33 +353,33 @@ function CreateJobModal({
           {/* Direction & Remote Profile */}
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="block text-[10px] font-bold text-slate-500 uppercase tracking-wider mb-1.5">
+              <label className="block text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-1.5">
                 Direction
               </label>
               <select
                 value={direction}
                 onChange={(e) => setDirection(e.target.value)}
-                className="w-full px-3 py-2 bg-white border border-slate-200 hover:border-slate-300 rounded-lg text-slate-700 focus:outline-none focus:border-[#00b857] focus:ring-1 focus:ring-[#00b857]/20 transition-all duration-150"
+                className="w-full px-3 py-2 bg-[#001017] border border-slate-800 hover:border-slate-700 rounded-lg text-slate-200 focus:outline-none focus:border-[#00b857] focus:ring-1 focus:ring-[#00b857]/20 transition-all duration-150"
               >
-                <option value="upload">Local → Remote (Upload)</option>
-                <option value="download">Remote → Local (Download)</option>
+                <option value="upload" className="bg-[#001721] text-slate-200">Local → Remote (Upload)</option>
+                <option value="download" className="bg-[#001721] text-slate-200">Remote → Local (Download)</option>
               </select>
             </div>
 
             {/* Remote Profile */}
             <div>
-              <label className="block text-[10px] font-bold text-slate-500 uppercase tracking-wider mb-1.5">
+              <label className="block text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-1.5">
                 Remote Profile
               </label>
               <select
                 value={remoteProfile}
                 onChange={(e) => setRemoteProfile(e.target.value)}
-                className="w-full px-3 py-2 bg-white border border-slate-200 hover:border-slate-300 rounded-lg text-slate-700 focus:outline-none focus:border-[#00b857] focus:ring-1 focus:ring-[#00b857]/20 transition-all duration-150"
+                className="w-full px-3 py-2 bg-[#001017] border border-slate-800 hover:border-slate-700 rounded-lg text-slate-200 focus:outline-none focus:border-[#00b857] focus:ring-1 focus:ring-[#00b857]/20 transition-all duration-150"
                 required
               >
-                <option value="">-- Select Remote Profile --</option>
+                <option value="" className="bg-[#001721] text-slate-400">-- Select Remote Profile --</option>
                 {profiles.map((p) => (
-                  <option key={p.id} value={p.id}>
+                  <option key={p.id} value={p.id} className="bg-[#001721] text-slate-200">
                     {p.name} ({p.protocol.toUpperCase()})
                   </option>
                 ))}
@@ -389,7 +389,7 @@ function CreateJobModal({
 
           {/* Source Folder Path */}
           <div>
-            <label className="block text-[10px] font-bold text-slate-500 uppercase tracking-wider mb-1.5">
+            <label className="block text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-1.5">
               Source Folder Path
             </label>
             <input
@@ -397,14 +397,14 @@ function CreateJobModal({
               value={sourcePath}
               onChange={(e) => setSourcePath(e.target.value)}
               placeholder={direction === 'upload' ? 'C:/Users/abbyb/documents' : '/var/www/html'}
-              className="w-full px-3 py-2 bg-white border border-slate-200 hover:border-slate-350 rounded-lg text-slate-800 focus:outline-none focus:border-[#00b857] focus:ring-1 focus:ring-[#00b857]/20 transition-all duration-150 font-mono shadow-inner-sm"
+              className="w-full px-3 py-2 bg-[#001017] border border-slate-800 hover:border-slate-700 rounded-lg text-white placeholder-slate-650 focus:outline-none focus:border-[#00b857] focus:ring-1 focus:ring-[#00b857]/20 transition-all duration-150 font-mono shadow-inner text-xs"
               required
             />
           </div>
 
           {/* Destination Folder Path */}
           <div>
-            <label className="block text-[10px] font-bold text-slate-500 uppercase tracking-wider mb-1.5">
+            <label className="block text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-1.5">
               Destination Folder Path
             </label>
             <input
@@ -412,7 +412,7 @@ function CreateJobModal({
               value={destPath}
               onChange={(e) => setDestPath(e.target.value)}
               placeholder={direction === 'upload' ? '/backup/documents' : 'C:/Backup/remote_files'}
-              className="w-full px-3 py-2 bg-white border border-slate-200 hover:border-slate-350 rounded-lg text-slate-800 focus:outline-none focus:border-[#00b857] focus:ring-1 focus:ring-[#00b857]/20 transition-all duration-150 font-mono shadow-inner-sm"
+              className="w-full px-3 py-2 bg-[#001017] border border-slate-800 hover:border-slate-700 rounded-lg text-white placeholder-slate-650 focus:outline-none focus:border-[#00b857] focus:ring-1 focus:ring-[#00b857]/20 transition-all duration-150 font-mono shadow-inner text-xs"
               required
             />
           </div>
@@ -420,7 +420,7 @@ function CreateJobModal({
           {/* Cron Schedule */}
           <div>
             <div className="flex items-center justify-between mb-1.5">
-              <label className="block text-[10px] font-bold text-slate-500 uppercase tracking-wider">
+              <label className="block text-[10px] font-bold text-slate-400 uppercase tracking-wider">
                 Cron Schedule
               </label>
               <button
@@ -438,40 +438,40 @@ function CreateJobModal({
               value={schedule}
               onChange={(e) => setSchedule(e.target.value)}
               placeholder="* * * * *"
-              className="w-full px-3 py-2 bg-white border border-slate-200 hover:border-slate-350 rounded-lg text-slate-800 focus:outline-none focus:border-[#00b857] focus:ring-1 focus:ring-[#00b857]/20 transition-all duration-150 font-mono text-center font-bold text-sm tracking-wider shadow-inner-sm"
+              className="w-full px-3 py-2 bg-[#001017] border border-slate-800 hover:border-slate-700 rounded-lg text-white focus:outline-none focus:border-[#00b857] focus:ring-1 focus:ring-[#00b857]/20 transition-all duration-150 font-mono text-center font-bold text-sm tracking-widest shadow-inner"
               required
             />
             
             {showHelper ? (
-              <div className="grid grid-cols-2 gap-2 mt-2 p-3 bg-slate-50 border border-slate-100 rounded-lg text-left">
+              <div className="grid grid-cols-2 gap-2 mt-2 p-3 bg-[#001017] border border-slate-800 rounded-lg text-left">
                 <div className="col-span-2">
-                  <label className="block text-[9px] font-bold text-slate-500 uppercase mb-1">Frequency</label>
+                  <label className="block text-[9px] font-bold text-slate-400 uppercase mb-1">Frequency</label>
                   <select
                     value={helperFrequency}
                     onChange={(e) => setHelperFrequency(e.target.value)}
-                    className="w-full px-2 py-1 bg-white border border-slate-200 rounded text-xs text-slate-700 focus:outline-none"
+                    className="w-full px-2 py-1.5 bg-[#001a26] border border-slate-800 rounded text-xs text-slate-200 focus:outline-none focus:border-[#00b857] focus:ring-1 focus:ring-[#00b857]/20"
                   >
-                    <option value="minutes">Every X Minutes</option>
-                    <option value="hours">Every X Hours</option>
-                    <option value="daily">Daily</option>
-                    <option value="weekly">Weekly</option>
-                    <option value="monthly">Monthly</option>
+                    <option value="minutes" className="bg-[#001721] text-slate-200">Every X Minutes</option>
+                    <option value="hours" className="bg-[#001721] text-slate-200">Every X Hours</option>
+                    <option value="daily" className="bg-[#001721] text-slate-200">Daily</option>
+                    <option value="weekly" className="bg-[#001721] text-slate-200">Weekly</option>
+                    <option value="monthly" className="bg-[#001721] text-slate-200">Monthly</option>
                   </select>
                 </div>
 
                 {helperFrequency === 'minutes' && (
                   <div className="col-span-2">
-                    <label className="block text-[9px] font-bold text-slate-500 uppercase mb-1">Interval (Minutes)</label>
+                    <label className="block text-[9px] font-bold text-slate-400 uppercase mb-1">Interval (Minutes)</label>
                     <select
                       value={helperInterval}
                       onChange={(e) => setHelperInterval(e.target.value)}
-                      className="w-full px-2 py-1 bg-white border border-slate-200 rounded text-xs text-slate-700 focus:outline-none"
+                      className="w-full px-2 py-1.5 bg-[#001a26] border border-slate-800 rounded text-xs text-slate-200 focus:outline-none focus:border-[#00b857]"
                     >
-                      <option value="1">Every Minute (* * * * *)</option>
-                      <option value="5">Every 5 Minutes (*/5 * * * *)</option>
-                      <option value="10">Every 10 Minutes (*/10 * * * *)</option>
-                      <option value="15">Every 15 Minutes (*/15 * * * *)</option>
-                      <option value="30">Every 30 Minutes (*/30 * * * *)</option>
+                      <option value="1" className="bg-[#001721] text-slate-200">Every Minute (* * * * *)</option>
+                      <option value="5" className="bg-[#001721] text-slate-200">Every 5 Minutes (*/5 * * * *)</option>
+                      <option value="10" className="bg-[#001721] text-slate-200">Every 10 Minutes (*/10 * * * *)</option>
+                      <option value="15" className="bg-[#001721] text-slate-200">Every 15 Minutes (*/15 * * * *)</option>
+                      <option value="30" className="bg-[#001721] text-slate-200">Every 30 Minutes (*/30 * * * *)</option>
                     </select>
                   </div>
                 )}
@@ -479,32 +479,32 @@ function CreateJobModal({
                 {helperFrequency === 'hours' && (
                   <>
                     <div>
-                      <label className="block text-[9px] font-bold text-slate-500 uppercase mb-1">Interval (Hours)</label>
+                      <label className="block text-[9px] font-bold text-slate-400 uppercase mb-1">Interval (Hours)</label>
                       <select
                         value={helperInterval}
                         onChange={(e) => setHelperInterval(e.target.value)}
-                        className="w-full px-2 py-1 bg-white border border-slate-200 rounded text-xs text-slate-700 focus:outline-none"
+                        className="w-full px-2 py-1.5 bg-[#001a26] border border-slate-800 rounded text-xs text-slate-200 focus:outline-none focus:border-[#00b857]"
                       >
-                        <option value="1">Every Hour</option>
-                        <option value="2">Every 2 Hours</option>
-                        <option value="4">Every 4 Hours</option>
-                        <option value="8">Every 8 Hours</option>
-                        <option value="12">Every 12 Hours</option>
+                        <option value="1" className="bg-[#001721] text-slate-200">Every Hour</option>
+                        <option value="2" className="bg-[#001721] text-slate-200">Every 2 Hours</option>
+                        <option value="4" className="bg-[#001721] text-slate-200">Every 4 Hours</option>
+                        <option value="8" className="bg-[#001721] text-slate-200">Every 8 Hours</option>
+                        <option value="12" className="bg-[#001721] text-slate-200">Every 12 Hours</option>
                       </select>
                     </div>
                     <div>
-                      <label className="block text-[9px] font-bold text-slate-500 uppercase mb-1">At Minute</label>
+                      <label className="block text-[9px] font-bold text-slate-400 uppercase mb-1">At Minute</label>
                       <select
                         value={helperMinute}
                         onChange={(e) => setHelperMinute(e.target.value)}
-                        className="w-full px-2 py-1 bg-white border border-slate-200 rounded text-xs text-slate-700 focus:outline-none"
+                        className="w-full px-2 py-1.5 bg-[#001a26] border border-slate-800 rounded text-xs text-slate-200 focus:outline-none focus:border-[#00b857]"
                       >
-                        <option value="0">:00</option>
-                        <option value="5">:05</option>
-                        <option value="10">:10</option>
-                        <option value="15">:15</option>
-                        <option value="30">:30</option>
-                        <option value="45">:45</option>
+                        <option value="0" className="bg-[#001721] text-slate-200">:00</option>
+                        <option value="5" className="bg-[#001721] text-slate-200">:05</option>
+                        <option value="10" className="bg-[#001721] text-slate-200">:10</option>
+                        <option value="15" className="bg-[#001721] text-slate-200">:15</option>
+                        <option value="30" className="bg-[#001721] text-slate-200">:30</option>
+                        <option value="45" className="bg-[#001721] text-slate-200">:45</option>
                       </select>
                     </div>
                   </>
@@ -513,26 +513,26 @@ function CreateJobModal({
                 {helperFrequency === 'daily' && (
                   <>
                     <div>
-                      <label className="block text-[9px] font-bold text-slate-500 uppercase mb-1">Hour (0-23)</label>
+                      <label className="block text-[9px] font-bold text-slate-400 uppercase mb-1">Hour (0-23)</label>
                       <select
                         value={helperHour}
                         onChange={(e) => setHelperHour(e.target.value)}
-                        className="w-full px-2 py-1 bg-white border border-slate-200 rounded text-xs text-slate-700 focus:outline-none"
+                        className="w-full px-2 py-1.5 bg-[#001a26] border border-slate-800 rounded text-xs text-slate-200 focus:outline-none focus:border-[#00b857]"
                       >
                         {Array.from({ length: 24 }).map((_, h) => (
-                          <option key={h} value={String(h)}>{String(h).padStart(2, '0')}</option>
+                          <option key={h} value={String(h)} className="bg-[#001721] text-slate-200">{String(h).padStart(2, '0')}</option>
                         ))}
                       </select>
                     </div>
                     <div>
-                      <label className="block text-[9px] font-bold text-slate-500 uppercase mb-1">Minute (0-59)</label>
+                      <label className="block text-[9px] font-bold text-slate-400 uppercase mb-1">Minute (0-59)</label>
                       <select
                         value={helperMinute}
                         onChange={(e) => setHelperMinute(e.target.value)}
-                        className="w-full px-2 py-1 bg-white border border-slate-200 rounded text-xs text-slate-700 focus:outline-none"
+                        className="w-full px-2 py-1.5 bg-[#001a26] border border-slate-800 rounded text-xs text-slate-200 focus:outline-none focus:border-[#00b857]"
                       >
                         {Array.from({ length: 60 }).map((_, m) => (
-                          <option key={m} value={String(m)}>{String(m).padStart(2, '0')}</option>
+                          <option key={m} value={String(m)} className="bg-[#001721] text-slate-200">{String(m).padStart(2, '0')}</option>
                         ))}
                       </select>
                     </div>
@@ -542,42 +542,42 @@ function CreateJobModal({
                 {helperFrequency === 'weekly' && (
                   <>
                     <div className="col-span-2">
-                      <label className="block text-[9px] font-bold text-slate-500 uppercase mb-1">Day of Week</label>
+                      <label className="block text-[9px] font-bold text-slate-400 uppercase mb-1">Day of Week</label>
                       <select
                         value={helperDayOfWeek}
                         onChange={(e) => setHelperDayOfWeek(e.target.value)}
-                        className="w-full px-2 py-1 bg-white border border-slate-200 rounded text-xs text-slate-700 focus:outline-none"
+                        className="w-full px-2 py-1.5 bg-[#001a26] border border-slate-800 rounded text-xs text-slate-200 focus:outline-none focus:border-[#00b857]"
                       >
-                        <option value="0">Sunday</option>
-                        <option value="1">Monday</option>
-                        <option value="2">Tuesday</option>
-                        <option value="3">Wednesday</option>
-                        <option value="4">Thursday</option>
-                        <option value="5">Friday</option>
-                        <option value="6">Saturday</option>
+                        <option value="0" className="bg-[#001721] text-slate-200">Sunday</option>
+                        <option value="1" className="bg-[#001721] text-slate-200">Monday</option>
+                        <option value="2" className="bg-[#001721] text-slate-200">Tuesday</option>
+                        <option value="3" className="bg-[#001721] text-slate-200">Wednesday</option>
+                        <option value="4" className="bg-[#001721] text-slate-200">Thursday</option>
+                        <option value="5" className="bg-[#001721] text-slate-200">Friday</option>
+                        <option value="6" className="bg-[#001721] text-slate-200">Saturday</option>
                       </select>
                     </div>
                     <div>
-                      <label className="block text-[9px] font-bold text-slate-500 uppercase mb-1">Hour</label>
+                      <label className="block text-[9px] font-bold text-slate-400 uppercase mb-1">Hour</label>
                       <select
                         value={helperHour}
                         onChange={(e) => setHelperHour(e.target.value)}
-                        className="w-full px-2 py-1 bg-white border border-slate-200 rounded text-xs text-slate-700 focus:outline-none"
+                        className="w-full px-2 py-1.5 bg-[#001a26] border border-slate-800 rounded text-xs text-slate-200 focus:outline-none focus:border-[#00b857]"
                       >
                         {Array.from({ length: 24 }).map((_, h) => (
-                          <option key={h} value={String(h)}>{String(h).padStart(2, '0')}</option>
+                          <option key={h} value={String(h)} className="bg-[#001721] text-slate-200">{String(h).padStart(2, '0')}</option>
                         ))}
                       </select>
                     </div>
                     <div>
-                      <label className="block text-[9px] font-bold text-slate-500 uppercase mb-1">Minute</label>
+                      <label className="block text-[9px] font-bold text-slate-400 uppercase mb-1">Minute</label>
                       <select
                         value={helperMinute}
                         onChange={(e) => setHelperMinute(e.target.value)}
-                        className="w-full px-2 py-1 bg-white border border-slate-200 rounded text-xs text-slate-700 focus:outline-none"
+                        className="w-full px-2 py-1.5 bg-[#001a26] border border-slate-800 rounded text-xs text-slate-200 focus:outline-none focus:border-[#00b857]"
                       >
                         {Array.from({ length: 60 }).map((_, m) => (
-                          <option key={m} value={String(m)}>{String(m).padStart(2, '0')}</option>
+                          <option key={m} value={String(m)} className="bg-[#001721] text-slate-200">{String(m).padStart(2, '0')}</option>
                         ))}
                       </select>
                     </div>
@@ -587,38 +587,38 @@ function CreateJobModal({
                 {helperFrequency === 'monthly' && (
                   <>
                     <div className="col-span-2">
-                      <label className="block text-[9px] font-bold text-slate-500 uppercase mb-1">Day of Month</label>
+                      <label className="block text-[9px] font-bold text-slate-400 uppercase mb-1">Day of Month</label>
                       <select
                         value={helperDayOfMonth}
                         onChange={(e) => setHelperDayOfMonth(e.target.value)}
-                        className="w-full px-2 py-1 bg-white border border-slate-200 rounded text-xs text-slate-700 focus:outline-none font-mono"
+                        className="w-full px-2 py-1.5 bg-[#001a26] border border-slate-800 rounded text-xs text-slate-200 focus:outline-none focus:border-[#00b857] font-mono"
                       >
                         {Array.from({ length: 31 }).map((_, d) => (
-                          <option key={d + 1} value={String(d + 1)}>{d + 1}</option>
+                          <option key={d + 1} value={String(d + 1)} className="bg-[#001721] text-slate-200">{d + 1}</option>
                         ))}
                       </select>
                     </div>
                     <div>
-                      <label className="block text-[9px] font-bold text-slate-500 uppercase mb-1">Hour</label>
+                      <label className="block text-[9px] font-bold text-slate-400 uppercase mb-1">Hour</label>
                       <select
                         value={helperHour}
                         onChange={(e) => setHelperHour(e.target.value)}
-                        className="w-full px-2 py-1 bg-white border border-slate-200 rounded text-xs text-slate-700 focus:outline-none font-mono"
+                        className="w-full px-2 py-1.5 bg-[#001a26] border border-slate-800 rounded text-xs text-slate-200 focus:outline-none focus:border-[#00b857] font-mono"
                       >
                         {Array.from({ length: 24 }).map((_, h) => (
-                          <option key={h} value={String(h)}>{String(h).padStart(2, '0')}</option>
+                          <option key={h} value={String(h)} className="bg-[#001721] text-slate-200">{String(h).padStart(2, '0')}</option>
                         ))}
                       </select>
                     </div>
                     <div>
-                      <label className="block text-[9px] font-bold text-slate-500 uppercase mb-1">Minute</label>
+                      <label className="block text-[9px] font-bold text-slate-400 uppercase mb-1">Minute</label>
                       <select
                         value={helperMinute}
                         onChange={(e) => setHelperMinute(e.target.value)}
-                        className="w-full px-2 py-1 bg-white border border-slate-200 rounded text-xs text-slate-700 focus:outline-none font-mono"
+                        className="w-full px-2 py-1.5 bg-[#001a26] border border-slate-800 rounded text-xs text-slate-200 focus:outline-none focus:border-[#00b857] font-mono"
                       >
                         {Array.from({ length: 60 }).map((_, m) => (
-                          <option key={m} value={String(m)}>{String(m).padStart(2, '0')}</option>
+                          <option key={m} value={String(m)} className="bg-[#001721] text-slate-200">{String(m).padStart(2, '0')}</option>
                         ))}
                       </select>
                     </div>
@@ -631,28 +631,28 @@ function CreateJobModal({
                 <button
                   type="button"
                   onClick={() => selectPreset('*/5 * * * *')}
-                  className="px-2.5 py-1 bg-slate-100 hover:bg-slate-200 rounded-md text-[9px] text-slate-600 font-bold border-none cursor-pointer transition-colors"
+                  className="px-2.5 py-1.5 bg-[#001017] hover:bg-slate-800 border border-slate-800 text-slate-300 hover:text-white rounded-md text-[9px] font-bold cursor-pointer transition-colors"
                 >
                   Every 5m
                 </button>
                 <button
                   type="button"
                   onClick={() => selectPreset('0 * * * *')}
-                  className="px-2.5 py-1 bg-slate-100 hover:bg-slate-200 rounded-md text-[9px] text-slate-600 font-bold border-none cursor-pointer transition-colors"
+                  className="px-2.5 py-1.5 bg-[#001017] hover:bg-slate-800 border border-slate-800 text-slate-300 hover:text-white rounded-md text-[9px] font-bold cursor-pointer transition-colors"
                 >
                   Hourly
                 </button>
                 <button
                   type="button"
                   onClick={() => selectPreset('0 2 * * *')}
-                  className="px-2.5 py-1 bg-slate-100 hover:bg-slate-200 rounded-md text-[9px] text-slate-600 font-bold border-none cursor-pointer transition-colors"
+                  className="px-2.5 py-1.5 bg-[#001017] hover:bg-slate-800 border border-slate-800 text-slate-300 hover:text-white rounded-md text-[9px] font-bold cursor-pointer transition-colors"
                 >
                   Daily (2 AM)
                 </button>
                 <button
                   type="button"
                   onClick={() => selectPreset('0 0 * * 0')}
-                  className="px-2.5 py-1 bg-slate-100 hover:bg-slate-200 rounded-md text-[9px] text-slate-600 font-bold border-none cursor-pointer transition-colors"
+                  className="px-2.5 py-1.5 bg-[#001017] hover:bg-slate-800 border border-slate-800 text-slate-300 hover:text-white rounded-md text-[9px] font-bold cursor-pointer transition-colors"
                 >
                   Weekly (Sun)
                 </button>
@@ -662,18 +662,18 @@ function CreateJobModal({
         </div>
 
         {/* Footer */}
-        <div className="flex items-center justify-end gap-2 px-5 py-4 border-t border-slate-100 bg-[#f9fbfa] shrink-0">
+        <div className="flex items-center justify-end gap-2 px-5 py-4 border-t border-slate-800/80 bg-[#001017] shrink-0">
           <button
             type="button"
             onClick={onClose}
-            className="px-4 py-1.5 rounded-lg text-xs font-bold text-slate-500 hover:bg-slate-100 transition-colors border-none bg-transparent cursor-pointer"
+            className="px-4 py-1.5 rounded-lg text-xs font-bold text-slate-400 hover:bg-slate-850 hover:text-white transition-colors border-none bg-transparent cursor-pointer"
           >
             Cancel
           </button>
           <button
             type="submit"
             disabled={submitting}
-            className="px-5 py-1.5 rounded-lg bg-[#00b857] hover:bg-[#009b46] text-white font-bold transition-all disabled:opacity-50 border-none cursor-pointer shadow-md hover:shadow-[#00b857]/10"
+            className="px-5 py-1.5 rounded-lg bg-[#00b857] hover:bg-[#009b46] text-white font-bold transition-all disabled:opacity-50 border-none cursor-pointer shadow-md hover:shadow-[#00b857]/10 uppercase tracking-wide text-[10px]"
           >
             {submitting ? 'Creating...' : 'Create Task'}
           </button>
