@@ -225,17 +225,38 @@ const translateSftpToSsh = (
   return sftpPath;
 };
 
+// Module-level cache to persist terminal instances and tabs list across component mounts/unmounts
+const globalTerminals: Record<string, { term: Terminal; fit: FitAddon; unlisten?: () => void }> = {};
+let globalTabs: TerminalTab[] = [];
+let globalActiveTabId: string | null = null;
+
 export function SshTerminalPanel() {
   const terminalRef = useRef<HTMLDivElement>(null);
-  const terminalsRef = useRef<Record<string, { term: Terminal; fit: FitAddon; unlisten?: () => void }>>({});
+  const terminalsRef = { current: globalTerminals };
 
   const activeConnection = useConnectionStore((s) => s.activeConnection);
   const lastConnectRequest = useConnectionStore((s) => s.lastConnectRequest);
   const remotePath = useFileSystemStore((s) => s.remotePath);
 
-  // Multi-tab state
-  const [tabs, setTabs] = useState<TerminalTab[]>([]);
-  const [activeTabId, setActiveTabId] = useState<string | null>(null);
+  // Multi-tab state (initialized from module-level cache to persist connections)
+  const [tabs, setTabsState] = useState<TerminalTab[]>(globalTabs);
+  const [activeTabId, setActiveTabIdState] = useState<string | null>(globalActiveTabId);
+
+  const setTabs = (val: TerminalTab[] | ((prev: TerminalTab[]) => TerminalTab[])) => {
+    setTabsState((prev) => {
+      const next = typeof val === 'function' ? val(prev) : val;
+      globalTabs = next;
+      return next;
+    });
+  };
+
+  const setActiveTabId = (val: string | null | ((prev: string | null) => string | null)) => {
+    setActiveTabIdState((prev) => {
+      const next = typeof val === 'function' ? val(prev) : val;
+      globalActiveTabId = next;
+      return next;
+    });
+  };
 
   // Settings Drawer states (tied to the active tab values)
   const [sshHost, setSshHost] = useState('');
@@ -1253,20 +1274,7 @@ export function SshTerminalPanel() {
     };
   }, [activeTabId, connTrigger]);
 
-  // Clean up all active sessions on component unmount
-  useEffect(() => {
-    return () => {
-      Object.keys(terminalsRef.current).forEach((tabId) => {
-        invoke('close_ssh_pty', { tabId }).catch(() => {});
-        const session = terminalsRef.current[tabId];
-        if (session) {
-          if (session.unlisten) session.unlisten();
-          session.term.dispose();
-        }
-      });
-      terminalsRef.current = {};
-    };
-  }, []);
+
 
   const activeTab = tabs.find((t) => t.id === activeTabId);
 
