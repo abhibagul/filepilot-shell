@@ -828,6 +828,41 @@ export function SshTerminalPanel() {
               const bytes = event.payload;
               term.write(new Uint8Array(bytes));
 
+              // Real-time terminal command syntax highlighting (repaints locally without sending to PTY)
+              setTimeout(() => {
+                try {
+                  const buffer = term.buffer.active;
+                  const lineIndex = buffer.cursorY + buffer.baseY;
+                  const line = buffer.getLine(lineIndex);
+                  if (!line) return;
+                  const lineText = line.translateToString(true);
+                  const promptMatch = lineText.match(/^(.*[\$#]\s*)/);
+                  if (!promptMatch) return;
+
+                  const promptLength = promptMatch[1].length;
+                  const cmdPart = lineText.slice(promptLength);
+                  if (!cmdPart.trim()) return;
+
+                  if (buffer.cursorX < promptLength) return;
+
+                  const firstWord = cmdPart.split(/\s+/)[0];
+                  if (COMMANDS_LIST.some(c => c.value === firstWord)) {
+                    const originalCursorX = buffer.cursorX;
+                    const moveToStart = `\r\x1b[${promptLength}C`;
+                    const clearRight = `\x1b[K`;
+                    const coloredCmd = `\x1b[1;32m${firstWord}\x1b[0m` + cmdPart.slice(firstWord.length);
+                    const restoreCursor = `\r\x1b[${originalCursorX}C`;
+
+                    if (!(term as any).isRepainting) {
+                      (term as any).isRepainting = true;
+                      term.write(moveToStart + clearRight + coloredCmd + restoreCursor, () => {
+                        (term as any).isRepainting = false;
+                      });
+                    }
+                  }
+                } catch {}
+              }, 20);
+
               // Accumulate to parse home directory silently
               const text = new TextDecoder().decode(new Uint8Array(bytes));
               stdoutAccumulator += text;
@@ -1226,15 +1261,11 @@ export function SshTerminalPanel() {
                   }}
                 >
                   <div className="flex items-center gap-2 truncate">
-                    {item.type === 'command' && <TermIcon size={11} className="text-amber-400 shrink-0" />}
-                    {item.type === 'folder' && <FolderIcon size={11} className="text-sky-400 shrink-0" />}
-                    {item.type === 'file' && <FileIcon size={11} className="text-emerald-400 shrink-0" />}
+                    {item.type === 'command' && <TermIcon size={11} className={`${idx === activeIndex ? 'text-slate-200' : 'text-slate-400'} shrink-0`} />}
+                    {item.type === 'folder' && <FolderIcon size={11} className={`${idx === activeIndex ? 'text-slate-200' : 'text-slate-400'} shrink-0`} />}
+                    {item.type === 'file' && <FileIcon size={11} className={`${idx === activeIndex ? 'text-slate-200' : 'text-slate-400'} shrink-0`} />}
                     <span className={`font-mono truncate ${
-                      item.type === 'command' 
-                        ? 'text-amber-400 font-semibold' 
-                        : item.type === 'folder' 
-                          ? 'text-sky-400 font-semibold' 
-                          : 'text-slate-200'
+                      idx === activeIndex ? 'text-white font-semibold' : 'text-slate-200'
                     }`}>
                       {renderHighlightedValue(item.value, getQueryWord())}
                     </span>
