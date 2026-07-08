@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, useCallback } from 'react';
 import { Terminal } from 'xterm';
 import { FitAddon } from 'xterm-addon-fit';
+import { SearchAddon } from 'xterm-addon-search';
 import { useConnectionStore } from '../../stores/connectionStore';
 import { useFileSystemStore } from '../../stores/fileSystemStore';
 import { invoke } from '@tauri-apps/api/core';
@@ -22,7 +23,9 @@ import {
   Download,
   FileCode,
   Pin,
-  PinOff
+  PinOff,
+  Columns,
+  Rows
 } from 'lucide-react';
 
 import 'xterm/css/xterm.css';
@@ -63,6 +66,8 @@ interface TerminalTab {
   currentDir: string;
   homeDir?: string;
   sftpHomeDir?: string;
+  layout?: 'single' | 'split-h' | 'split-v';
+  activePane?: 'primary' | 'secondary';
 }
 
 interface MacroSnippet {
@@ -226,7 +231,7 @@ const translateSftpToSsh = (
 };
 
 // Module-level cache to persist terminal instances and tabs list across component mounts/unmounts
-const globalTerminals: Record<string, { term: Terminal; fit: FitAddon; unlisten?: () => void }> = {};
+const globalTerminals: Record<string, { term: Terminal; fit: FitAddon; search?: SearchAddon; unlisten?: () => void }> = {};
 let globalTabs: TerminalTab[] = [];
 let globalActiveTabId: string | null = null;
 
@@ -958,319 +963,466 @@ export function SshTerminalPanel() {
     }
   }, [remotePath, activeTabId]);
 
-  // Active PTY connection and terminal rehydration effect
+  // Find/Search in terminal scrollback states (by pane ID)
+  const [showSearch, setShowSearch] = useState<Record<string, boolean>>({});
+  const [searchQuery, setSearchQuery] = useState<Record<string, string>>({});
+
+  const handleSearchChange = (paneId: string, query: string) => {
+    setSearchQuery((prev) => ({ ...prev, [paneId]: query }));
+    const session = terminalsRef.current[paneId];
+    if (session && session.search) {
+      session.search.findNext(query, { incremental: true });
+    }
+  };
+
+  const handleSearchNext = (paneId: string) => {
+    const query = searchQuery[paneId] || '';
+    const session = terminalsRef.current[paneId];
+    if (session && session.search && query) {
+      session.search.findNext(query);
+    }
+  };
+
+  const handleSearchPrev = (paneId: string) => {
+    const query = searchQuery[paneId] || '';
+    const session = terminalsRef.current[paneId];
+    if (session && session.search && query) {
+      session.search.findPrevious(query);
+    }
+  };
+
+  const toggleSearch = (paneId: string, show: boolean) => {
+    setShowSearch((prev) => ({ ...prev, [paneId]: show }));
+    if (!show) {
+      setSearchQuery((prev) => ({ ...prev, [paneId]: '' }));
+      const session = terminalsRef.current[paneId];
+      if (session) {
+        session.term.clearSelection();
+        session.term.focus();
+      }
+    }
+  };
+
+  // Drag & Drop paste absolute path helper
+  const handleTerminalDrop = (paneId: string, e: React.DragEvent) => {
+    e.preventDefault();
+    const draggedItem = useFileSystemStore.getState().draggedItem;
+    if (draggedItem && draggedItem.entry) {
+      let path = draggedItem.entry.path;
+      if (path.includes(' ')) {
+        path = `"${path}"`;
+      }
+      const bytes = Array.from(new TextEncoder().encode(path));
+      invoke('write_ssh_input', { tabId: paneId, data: bytes }).catch(() => {});
+      
+      const session = terminalsRef.current[paneId];
+      session?.term.focus();
+    }
+  };
+
+  // Split-Screen tab layout helpers
+  const handleSplitTab = (mode: 'split-h' | 'split-v') => {
+    if (!activeTabId) return;
+    
+    setTabs((prev) =>
+      prev.map((t) =>
+        t.id === activeTabId
+          ? { ...t, layout: mode, activePane: 'secondary' }
+          : t
+      )
+    );
+
+    const tab = tabs.find((t) => t.id === activeTabId);
+    if (tab) {
+      const secondaryId = `${activeTabId}-secondary`;
+      connTriggerRef.current[secondaryId] = (connTriggerRef.current[secondaryId] || 0) + 1;
+      setConnTrigger((t) => t + 1);
+    }
+  };
+
+  const handleCloseSplit = () => {
+    if (!activeTabId) return;
+    const secondaryId = `${activeTabId}-secondary`;
+    
+    invoke('close_ssh_pty', { tabId: secondaryId }).catch(() => {});
+
+    const session = terminalsRef.current[secondaryId];
+    if (session) {
+      if (session.unlisten) session.unlisten();
+      session.term.dispose();
+      delete terminalsRef.current[secondaryId];
+    }
+
+    setTabs((prev) =>
+      prev.map((t) =>
+        t.id === activeTabId
+          ? { ...t, layout: 'single', activePane: 'primary' }
+          : t
+      )
+    );
+  };
+
+  const handlePaneFocus = (pane: 'primary' | 'secondary') => {
+    if (!activeTabId) return;
+    setTabs((prev) =>
+      prev.map((t) => (t.id === activeTabId ? { ...t, activePane: pane } : t))
+    );
+    const targetId = pane === 'secondary' ? `${activeTabId}-secondary` : activeTabId;
+    const session = terminalsRef.current[targetId];
+    if (session) {
+      session.term.focus();
+    }
+  };
+
+  const terminalElementsRef = useRef<Record<string, HTMLDivElement>>({});
+
+  const bindTerminalEl = (paneId: string, el: HTMLDivElement | null) => {
+    if (el) {
+      terminalElementsRef.current[paneId] = el;
+      const session = terminalsRef.current[paneId];
+      if (session) {
+        if (session.term.element !== el) {
+          el.innerHTML = '';
+          session.term.open(el);
+          session.fit.fit();
+          session.term.focus();
+        }
+      }
+    } else {
+      delete terminalElementsRef.current[paneId];
+    }
+  };
+
+  const ensureTerminalConnected = (paneId: string, tab: TerminalTab) => {
+    let session = terminalsRef.current[paneId];
+    if (session) return;
+
+    // Create new xterm terminal
+    const term = new Terminal({
+      cursorBlink: true,
+      fontSize: 12.5,
+      lineHeight: 1.2,
+      fontFamily: "'JetBrains Mono', 'Fira Code', monospace",
+      theme: {
+        background: '#050b14',
+        foreground: '#e2e8f0',
+        cursor: '#00b857',
+        black: '#0f172a',
+        red: '#f87171',
+        green: '#00b857',
+        yellow: '#facc15',
+        blue: '#60a5fa',
+        magenta: '#c084fc',
+        cyan: '#2dd4bf',
+        white: '#cbd5e1',
+      },
+    });
+
+    const fitAddon = new FitAddon();
+    term.loadAddon(fitAddon);
+
+    const searchAddon = new SearchAddon();
+    term.loadAddon(searchAddon);
+
+    // Auto-copy on text selection
+    term.onSelectionChange(() => {
+      if (term.hasSelection()) {
+        const selectedText = term.getSelection();
+        navigator.clipboard.writeText(selectedText).catch(() => {});
+      }
+    });
+
+    terminalsRef.current[paneId] = { term, fit: fitAddon, search: searchAddon };
+
+    // Bind DOM container if already rendered
+    const el = terminalElementsRef.current[paneId];
+    if (el) {
+      el.innerHTML = '';
+      term.open(el);
+      fitAddon.fit();
+      term.focus();
+    }
+
+    term.attachCustomKeyEventHandler((e) => {
+      // Find search overlay keyboard shortcut: Ctrl+F / Cmd+F
+      if (e.ctrlKey && e.key === 'f') {
+        e.preventDefault();
+        e.stopPropagation();
+        if (e.type === 'keydown') {
+          toggleSearch(paneId, true);
+        }
+        return false;
+      }
+
+      if (showSuggestionsRef.current) {
+        const isControlKey = e.key === 'ArrowDown' || e.key === 'ArrowUp' || e.key === 'Tab' || e.key === 'Escape';
+        if (isControlKey) {
+          e.preventDefault();
+          e.stopPropagation();
+          if (e.type === 'keydown') {
+            if (e.key === 'ArrowDown') {
+              setActiveIndex((prev) => (prev + 1) % suggestionsRef.current.length);
+            } else if (e.key === 'ArrowUp') {
+              setActiveIndex((prev) => (prev - 1 + suggestionsRef.current.length) % suggestionsRef.current.length);
+            } else if (e.key === 'Tab') {
+              acceptSuggestionRef.current();
+            } else if (e.key === 'Escape') {
+              setShowSuggestions(false);
+            }
+          }
+          return false;
+        }
+        if (e.key === 'Enter') {
+          if (e.type === 'keydown') {
+            setShowSuggestions(false);
+          }
+        }
+      }
+      return true;
+    });
+
+    if (!tab.host) {
+      term.writeln('\x1b[31mSSH PTY Session Config Missing\x1b[0m');
+      term.writeln('\x1b[90mConfigure remote connection details above to start.\x1b[0m');
+      updateTabStatus(tab.id, 'disconnected');
+      return;
+    }
+
+    updateTabStatus(tab.id, 'connecting');
+    term.writeln('\x1b[90mConnecting to host and initiating PTY shell stream...\x1b[0m');
+
+    const credentials = {
+      host: tab.host,
+      port: parseInt(tab.port) || 22,
+      username: tab.user,
+      password: tab.pass || undefined,
+      options: lastConnectRequest?.options || undefined,
+    };
+
+    invoke('start_ssh_pty_session', {
+      tabId: paneId,
+      credentials,
+      cols: term.cols,
+      rows: term.rows,
+    })
+      .then(() => {
+        updateTabStatus(tab.id, 'connected');
+        term.writeln('\r\n\x1b[1;36mFilePilot Stateful PTY Console Established\x1b[0m');
+        term.writeln('\x1b[90mConnected. Double-click tab header to rename. Type "exit" to close.\x1b[0m\r\n');
+
+        // Auto-align directory on connection and force shell profile and color aliases
+        setTimeout(() => {
+          const currentRemotePath = useFileSystemStore.getState().remotePath;
+          const tabSftpHome = currentRemotePath || '/';
+          setTabs(prev => prev.map(t => t.id === tab.id ? { ...t, sftpHomeDir: tabSftpHome } : t));
+
+          if (currentRemotePath) {
+            const sshTarget = translateSftpToSsh(tabSftpHome, tab.user, tab.homeDir, tabSftpHome);
+            updateTabDirectory(tab.id, sshTarget);
+            lastSyncPathRef.current = currentRemotePath;
+            const initCmd = `export TERM=xterm-256color; [ -f /etc/profile ] && . /etc/profile; [ -f ~/.bashrc ] && . ~/.bashrc; alias ls='ls --color=auto' 2>/dev/null; alias grep='grep --color=auto' 2>/dev/null; export LS_COLORS="di=1;32"; echo "===FP_HOME:\$HOME==="; cd "${sshTarget}"; clear\n`;
+            const initBytes = Array.from(new TextEncoder().encode(initCmd));
+            invoke('write_ssh_input', { tabId: paneId, data: initBytes }).catch(() => {});
+          } else {
+            const initCmd = `export TERM=xterm-256color; [ -f /etc/profile ] && . /etc/profile; [ -f ~/.bashrc ] && . ~/.bashrc; alias ls='ls --color=auto' 2>/dev/null; alias grep='grep --color=auto' 2>/dev/null; export LS_COLORS="di=1;32"; echo "===FP_HOME:\$HOME==="; clear\n`;
+            const initBytes = Array.from(new TextEncoder().encode(initCmd));
+            invoke('write_ssh_input', { tabId: paneId, data: initBytes }).catch(() => {});
+          }
+        }, 800);
+
+        // Hook PTY event listeners
+        import('@tauri-apps/api/event').then(async ({ listen }) => {
+          let stdoutAccumulator = '';
+          const unlistenStdout = await listen<number[]>(`ssh-stdout:${paneId}`, (event) => {
+            const bytes = event.payload;
+            term.write(new Uint8Array(bytes));
+
+            // Real-time terminal command syntax highlighting
+            setTimeout(() => {
+              try {
+                const buffer = term.buffer.active;
+                const lineIndex = buffer.cursorY + buffer.baseY;
+                const line = buffer.getLine(lineIndex);
+                if (!line) return;
+                const lineText = line.translateToString(true);
+                const promptMatch = lineText.match(/^(.*[\$#]\s*)/);
+                if (!promptMatch) return;
+
+                const promptLength = promptMatch[1].length;
+                const cmdPart = lineText.slice(promptLength);
+                if (!cmdPart.trim()) return;
+
+                if (buffer.cursorX < promptLength) return;
+
+                const firstWord = cmdPart.split(/\s+/)[0];
+                if (COMMANDS_LIST.some(c => c.value === firstWord)) {
+                  const originalCursorX = buffer.cursorX;
+                  const moveToStart = `\r\x1b[${promptLength}C`;
+                  const clearRight = `\x1b[K`;
+                  const coloredCmd = `\x1b[1;32m${firstWord}\x1b[0m` + cmdPart.slice(firstWord.length);
+                  const restoreCursor = `\r\x1b[${originalCursorX}C`;
+
+                  if (!(term as any).isRepainting) {
+                    (term as any).isRepainting = true;
+                    term.write(moveToStart + clearRight + coloredCmd + restoreCursor, () => {
+                      (term as any).isRepainting = false;
+                    });
+                  }
+                }
+              } catch {}
+            }, 20);
+
+            // Accumulate to parse home directory silently
+            const text = new TextDecoder().decode(new Uint8Array(bytes));
+            stdoutAccumulator += text;
+            if (stdoutAccumulator.includes('===FP_HOME:')) {
+              const match = stdoutAccumulator.match(/===FP_HOME:([^\s=]+)===/);
+              if (match && match[1]) {
+                const homeDir = match[1].trim();
+                setTabs((prev) =>
+                  prev.map((t) =>
+                    t.id === tab.id
+                      ? { ...t, homeDir, currentDir: t.currentDir === '~' || t.currentDir === '/' || t.currentDir === getHomePrefix(t.user) ? homeDir : t.currentDir }
+                      : t
+                  )
+                );
+                stdoutAccumulator = '';
+              }
+            }
+
+            // Re-evaluate suggestions after terminal renders
+            setTimeout(() => {
+              updateSuggestionsList();
+            }, 30);
+          });
+
+          const unlistenClosed = await listen<void>(`ssh-closed:${paneId}`, () => {
+            updateTabStatus(tab.id, 'disconnected');
+            term.writeln('\r\n\x1b[31mSSH Connection closed.\x1b[0m');
+          });
+
+          if (terminalsRef.current[paneId]) {
+            terminalsRef.current[paneId].unlisten = () => {
+              unlistenStdout();
+              unlistenClosed();
+            };
+          }
+        });
+
+        // Redirect keyboard inputs to PTY
+        term.onData((data) => {
+          if (data === '\r' || data === '\n') {
+            setShowSuggestions(false);
+            const buffer = term.buffer.active;
+            const cmdLineIndex = buffer.cursorY + buffer.baseY;
+            const line = buffer.getLine(cmdLineIndex);
+            if (line) {
+              const lineText = line.translateToString(true);
+              const parts = lineText.split(/[\$#]\s*/);
+              if (parts.length > 1) {
+                const cmd = parts[parts.length - 1].trim();
+                handleCdCommand(cmd);
+                if (cmd) {
+                  setCommandHistory((prev) => {
+                    if (prev[0]?.command === cmd) return prev;
+                    const newItem: HistoryItem = { command: cmd, timestamp: Date.now() };
+                    const updated = [newItem, ...prev.filter((c) => c.command !== cmd)].slice(0, 50);
+                    localStorage.setItem('filepilot_ssh_history', JSON.stringify(updated));
+                    return updated;
+                  });
+                }
+              }
+            }
+          }
+
+          const bytes = Array.from(new TextEncoder().encode(data));
+          invoke('write_ssh_input', { tabId: paneId, data: bytes }).catch(() => {});
+        });
+
+        // Resize PTY
+        term.onResize(({ cols, rows }) => {
+          invoke('resize_ssh_pty', { tabId: paneId, cols, rows }).catch(() => {});
+        });
+      })
+      .catch((err: any) => {
+        updateTabStatus(tab.id, 'disconnected');
+        term.writeln(`\r\n\x1b[31mSSH PTY Connection failed: ${err.toString()}\x1b[0m`);
+      });
+  };
+
+  // Central connection coordinator effect
   useEffect(() => {
-    if (!terminalRef.current || !activeTabId) return;
-
-    // Clear DOM container
-    terminalRef.current.innerHTML = '';
-
+    if (!activeTabId) return;
     const tab = tabs.find((t) => t.id === activeTabId);
     if (!tab) return;
 
-    // Sync configure drawer inputs to currently active tab
     setSshHost(tab.host);
     setSshPort(tab.port);
     setSshUser(tab.user);
     setSshPass(tab.pass);
 
-    let session = terminalsRef.current[activeTabId];
+    ensureTerminalConnected(activeTabId, tab);
 
-    if (!session) {
-      // Create new xterm terminal
-      const term = new Terminal({
-        cursorBlink: true,
-        fontSize: 12.5,
-        lineHeight: 1.2,
-        fontFamily: "'JetBrains Mono', 'Fira Code', monospace",
-        theme: {
-          background: '#050b14',
-          foreground: '#e2e8f0',
-          cursor: '#00b857',
-          black: '#0f172a',
-          red: '#f87171',
-          green: '#00b857',
-          yellow: '#facc15',
-          blue: '#60a5fa',
-          magenta: '#c084fc',
-          cyan: '#2dd4bf',
-          white: '#cbd5e1',
-        },
+    if (tab.layout && tab.layout !== 'single') {
+      ensureTerminalConnected(`${activeTabId}-secondary`, tab);
+    }
+  }, [activeTabId, connTrigger, tabs]);
+
+  // Observer coordinating resizing on panel resizing completions
+  useEffect(() => {
+    const handleResize = () => {
+      Object.keys(terminalsRef.current).forEach((paneId) => {
+        try {
+          terminalsRef.current[paneId]?.fit.fit();
+        } catch {}
       });
-
-      const fitAddon = new FitAddon();
-      term.loadAddon(fitAddon);
-
-      // Auto-copy on text selection
-      term.onSelectionChange(() => {
-        if (term.hasSelection()) {
-          const selectedText = term.getSelection();
-          navigator.clipboard.writeText(selectedText).catch(() => {});
-        }
-      });
-
-      terminalsRef.current[activeTabId] = { term, fit: fitAddon };
-      session = terminalsRef.current[activeTabId];
-
-      term.open(terminalRef.current);
-      fitAddon.fit();
-
-      term.attachCustomKeyEventHandler((e) => {
-        if (showSuggestionsRef.current) {
-          const isControlKey = e.key === 'ArrowDown' || e.key === 'ArrowUp' || e.key === 'Tab' || e.key === 'Escape';
-          if (isControlKey) {
-            e.preventDefault();
-            e.stopPropagation();
-            if (e.type === 'keydown') {
-              if (e.key === 'ArrowDown') {
-                setActiveIndex((prev) => (prev + 1) % suggestionsRef.current.length);
-              } else if (e.key === 'ArrowUp') {
-                setActiveIndex((prev) => (prev - 1 + suggestionsRef.current.length) % suggestionsRef.current.length);
-              } else if (e.key === 'Tab') {
-                acceptSuggestionRef.current();
-              } else if (e.key === 'Escape') {
-                setShowSuggestions(false);
-              }
-            }
-            return false;
-          }
-          if (e.key === 'Enter') {
-            if (e.type === 'keydown') {
-              setShowSuggestions(false);
-            }
-          }
-        }
-        return true;
-      });
-
-      if (!tab.host) {
-        term.writeln('\x1b[31mSSH PTY Session Config Missing\x1b[0m');
-        term.writeln('\x1b[90mConfigure remote connection details above to start.\x1b[0m');
-        updateTabStatus(activeTabId, 'disconnected');
-        return;
-      }
-
-      updateTabStatus(activeTabId, 'connecting');
-      term.writeln('\x1b[90mConnecting to host and initiating PTY shell stream...\x1b[0m');
-
-      const credentials = {
-        host: tab.host,
-        port: parseInt(tab.port) || 22,
-        username: tab.user,
-        password: tab.pass || undefined,
-        options: lastConnectRequest?.options || undefined,
-      };
-
-      invoke('start_ssh_pty_session', {
-        tabId: activeTabId,
-        credentials,
-        cols: term.cols,
-        rows: term.rows,
-      })
-        .then(() => {
-          updateTabStatus(activeTabId, 'connected');
-          term.writeln('\r\n\x1b[1;36mFilePilot Stateful PTY Console Established\x1b[0m');
-          term.writeln('\x1b[90mConnected. Double-click tab header to rename. Type "exit" to close.\x1b[0m\r\n');
-
-          // Auto-align directory on connection and force shell profile and color aliases (delayed to let shell initialize)
-          setTimeout(() => {
-            const currentRemotePath = useFileSystemStore.getState().remotePath;
-            const tabSftpHome = currentRemotePath || '/';
-            setTabs(prev => prev.map(t => t.id === activeTabId ? { ...t, sftpHomeDir: tabSftpHome } : t));
-
-            if (currentRemotePath) {
-              const sshTarget = translateSftpToSsh(tabSftpHome, tab.user, tab.homeDir, tabSftpHome);
-              updateTabDirectory(activeTabId, sshTarget);
-              lastSyncPathRef.current = currentRemotePath;
-              const initCmd = `export TERM=xterm-256color; [ -f /etc/profile ] && . /etc/profile; [ -f ~/.bashrc ] && . ~/.bashrc; alias ls='ls --color=auto' 2>/dev/null; alias grep='grep --color=auto' 2>/dev/null; export LS_COLORS="di=1;32"; echo "===FP_HOME:\$HOME==="; cd "${sshTarget}"; clear\n`;
-              const initBytes = Array.from(new TextEncoder().encode(initCmd));
-              invoke('write_ssh_input', { tabId: activeTabId, data: initBytes }).catch(() => {});
-            } else {
-              const initCmd = `export TERM=xterm-256color; [ -f /etc/profile ] && . /etc/profile; [ -f ~/.bashrc ] && . ~/.bashrc; alias ls='ls --color=auto' 2>/dev/null; alias grep='grep --color=auto' 2>/dev/null; export LS_COLORS="di=1;32"; echo "===FP_HOME:\$HOME==="; clear\n`;
-              const initBytes = Array.from(new TextEncoder().encode(initCmd));
-              invoke('write_ssh_input', { tabId: activeTabId, data: initBytes }).catch(() => {});
-            }
-          }, 800);
-
-          // Hook PTY event listeners
-          import('@tauri-apps/api/event').then(async ({ listen }) => {
-            let stdoutAccumulator = '';
-            const unlistenStdout = await listen<number[]>(`ssh-stdout:${activeTabId}`, (event) => {
-              const bytes = event.payload;
-              term.write(new Uint8Array(bytes));
-
-              // Real-time terminal command syntax highlighting (repaints locally without sending to PTY)
-              setTimeout(() => {
-                try {
-                  const buffer = term.buffer.active;
-                  const lineIndex = buffer.cursorY + buffer.baseY;
-                  const line = buffer.getLine(lineIndex);
-                  if (!line) return;
-                  const lineText = line.translateToString(true);
-                  const promptMatch = lineText.match(/^(.*[\$#]\s*)/);
-                  if (!promptMatch) return;
-
-                  const promptLength = promptMatch[1].length;
-                  const cmdPart = lineText.slice(promptLength);
-                  if (!cmdPart.trim()) return;
-
-                  if (buffer.cursorX < promptLength) return;
-
-                  const firstWord = cmdPart.split(/\s+/)[0];
-                  if (COMMANDS_LIST.some(c => c.value === firstWord)) {
-                    const originalCursorX = buffer.cursorX;
-                    const moveToStart = `\r\x1b[${promptLength}C`;
-                    const clearRight = `\x1b[K`;
-                    const coloredCmd = `\x1b[1;32m${firstWord}\x1b[0m` + cmdPart.slice(firstWord.length);
-                    const restoreCursor = `\r\x1b[${originalCursorX}C`;
-
-                    if (!(term as any).isRepainting) {
-                      (term as any).isRepainting = true;
-                      term.write(moveToStart + clearRight + coloredCmd + restoreCursor, () => {
-                        (term as any).isRepainting = false;
-                      });
-                    }
-                  }
-                } catch {}
-              }, 20);
-
-              // Accumulate to parse home directory silently
-              const text = new TextDecoder().decode(new Uint8Array(bytes));
-              stdoutAccumulator += text;
-              if (stdoutAccumulator.includes('===FP_HOME:')) {
-                const match = stdoutAccumulator.match(/===FP_HOME:([^\s=]+)===/);
-                if (match && match[1]) {
-                  const homeDir = match[1].trim();
-                  setTabs((prev) =>
-                    prev.map((t) =>
-                      t.id === activeTabId
-                        ? { ...t, homeDir, currentDir: t.currentDir === '~' || t.currentDir === '/' || t.currentDir === getHomePrefix(t.user) ? homeDir : t.currentDir }
-                        : t
-                    )
-                  );
-                  stdoutAccumulator = ''; // Stop accumulating once found
-                }
-              }
-
-              // Re-evaluate suggestions after terminal renders the character
-              setTimeout(() => {
-                updateSuggestionsList();
-              }, 30);
-            });
-
-            const unlistenClosed = await listen<void>(`ssh-closed:${activeTabId}`, () => {
-              updateTabStatus(activeTabId, 'disconnected');
-              term.writeln('\r\n\x1b[31mSSH Connection closed.\x1b[0m');
-            });
-
-            if (terminalsRef.current[activeTabId]) {
-              terminalsRef.current[activeTabId].unlisten = () => {
-                unlistenStdout();
-                unlistenClosed();
-              };
-            }
-          });
-
-          // Listen to OSC 7 directory changes (for servers that support it)
-          try {
-            term.parser.registerOscHandler(7, (data) => {
-              try {
-                if (data.startsWith('file://')) {
-                  const url = new URL(data);
-                  const path = url.pathname;
-                  if (path && activeTabId) {
-                    const tab = tabsRef.current.find(t => t.id === activeTabId);
-                    const currentRemotePath = useFileSystemStore.getState().remotePath || '/';
-                    const sftpPath = tab 
-                      ? translateSshToSftp(path, tab.user, tab.homeDir, currentRemotePath) 
-                      : path;
-
-                    updateTabDirectory(activeTabId, path);
-                    if (autoFollow && activeConnection) {
-                      useFileSystemStore.getState().navigateRemote(activeConnection.connection_id, sftpPath).catch(() => {});
-                    }
-                  }
-                }
-              } catch {}
-              return true;
-            });
-          } catch {}
-
-          // Redirect keyboard inputs to PTY
-          term.onData((data) => {
-            // Read command from screen buffer on Enter keypress (immediate read before cursor moves)
-            if (data === '\r' || data === '\n') {
-              setShowSuggestions(false);
-              const buffer = term.buffer.active;
-              const cmdLineIndex = buffer.cursorY + buffer.baseY;
-              const line = buffer.getLine(cmdLineIndex);
-              if (line) {
-                const lineText = line.translateToString(true);
-                const parts = lineText.split(/[\$#]\s*/);
-                if (parts.length > 1) {
-                  const cmd = parts[parts.length - 1].trim();
-                  handleCdCommand(cmd);
-                  if (cmd) {
-                    setCommandHistory((prev) => {
-                      if (prev[0]?.command === cmd) return prev;
-                      const newItem: HistoryItem = { command: cmd, timestamp: Date.now() };
-                      const updated = [newItem, ...prev.filter((c) => c.command !== cmd)].slice(0, 50);
-                      localStorage.setItem('filepilot_ssh_history', JSON.stringify(updated));
-                      return updated;
-                    });
-                  }
-                }
-              }
-            }
-
-            // Write keyboard input to PTY
-            const bytes = Array.from(new TextEncoder().encode(data));
-            invoke('write_ssh_input', { tabId: activeTabId, data: bytes }).catch(() => {});
-          });
-
-          // Resize PTY on window/panel layout changes
-          term.onResize(({ cols, rows }) => {
-            invoke('resize_ssh_pty', { tabId: activeTabId, cols, rows }).catch(() => {});
-          });
-        })
-        .catch((err: any) => {
-          updateTabStatus(activeTabId, 'disconnected');
-          term.writeln(`\r\n\x1b[31mSSH PTY Connection failed: ${err.toString()}\x1b[0m`);
-        });
-    } else {
-      // Re-attach existing active terminal to current container
-      session.term.open(terminalRef.current);
-      session.fit.fit();
-      session.term.focus();
+    };
+    window.addEventListener('resize', handleResize);
+    
+    const resizeObserver = new ResizeObserver(() => {
+      handleResize();
+    });
+    
+    const panelContainer = document.getElementById('ssh-terminal-workspace-container');
+    if (panelContainer) {
+      resizeObserver.observe(panelContainer);
     }
 
-    const resizeObserver = new ResizeObserver(() => {
-      try {
-        const fit = terminalsRef.current[activeTabId]?.fit;
-        fit?.fit();
-      } catch {}
-    });
-    resizeObserver.observe(terminalRef.current);
+    return () => {
+      window.removeEventListener('resize', handleResize);
+      resizeObserver.disconnect();
+    };
+  }, []);
 
+  // Context menu right click handler
+  useEffect(() => {
     const handleContextMenu = async (e: MouseEvent) => {
+      if (!activeTabId) return;
+      const tab = tabs.find(t => t.id === activeTabId);
+      const activePane = tab?.activePane || 'primary';
+      const paneId = activePane === 'secondary' ? `${activeTabId}-secondary` : activeTabId;
+
+      // Check if click was within secondary viewport
+      const secondaryEl = terminalElementsRef.current[`${activeTabId}-secondary`];
+      const isSecondaryClick = secondaryEl && secondaryEl.contains(e.target as Node);
+      const targetPaneId = isSecondaryClick ? `${activeTabId}-secondary` : paneId;
+
       e.preventDefault();
       try {
         const text = await navigator.clipboard.readText();
         if (text) {
           const bytes = Array.from(new TextEncoder().encode(text));
-          invoke('write_ssh_input', { tabId: activeTabId, data: bytes }).catch(() => {});
+          invoke('write_ssh_input', { tabId: targetPaneId, data: bytes }).catch(() => {});
         }
       } catch (err) {
         console.error('Failed to read clipboard:', err);
       }
     };
 
-    const container = terminalRef.current;
-    container?.addEventListener('contextmenu', handleContextMenu);
 
+    window.addEventListener('contextmenu', handleContextMenu);
     return () => {
-      resizeObserver.disconnect();
-      container?.removeEventListener('contextmenu', handleContextMenu);
+      window.removeEventListener('contextmenu', handleContextMenu);
     };
   }, [activeTabId, connTrigger]);
 
@@ -1443,6 +1595,33 @@ export function SshTerminalPanel() {
           >
             <Trash2 size={11} />
           </button>
+
+          {activeTab && activeTab.connectionStatus === 'connected' && (
+            <>
+              <button
+                onClick={() => handleSplitTab('split-h')}
+                className={`p-1.5 rounded-lg border transition-all cursor-pointer flex items-center bg-transparent ${
+                  activeTab.layout === 'split-h'
+                    ? 'border-[#00b857] text-[#00b857] hover:bg-[#00b857]/10'
+                    : 'border-slate-800 hover:border-slate-700 text-slate-400 hover:text-white'
+                }`}
+                title="Split pane vertically (Side-by-Side)"
+              >
+                <Columns size={11} />
+              </button>
+              <button
+                onClick={() => handleSplitTab('split-v')}
+                className={`p-1.5 rounded-lg border transition-all cursor-pointer flex items-center bg-transparent ${
+                  activeTab.layout === 'split-v'
+                    ? 'border-[#00b857] text-[#00b857] hover:bg-[#00b857]/10'
+                    : 'border-slate-800 hover:border-slate-700 text-slate-400 hover:text-white'
+                }`}
+                title="Split pane horizontally (Stacked)"
+              >
+                <Rows size={11} />
+              </button>
+            </>
+          )}
         </div>
       </div>
 
@@ -1518,10 +1697,118 @@ export function SshTerminalPanel() {
       )}
 
       {/* Terminal Workspace + Macros panel layout */}
-      <div className="flex-1 flex w-full h-full min-h-0 relative">
+      <div id="ssh-terminal-workspace-container" className="flex-1 flex w-full h-full min-h-0 relative">
         {/* Terminal screen */}
         <div className="flex-1 h-full p-3 bg-[#050b14] relative">
-          <div ref={terminalRef} className="w-full h-full" />
+          {(() => {
+            const hasSplit = activeTab && activeTab.layout && activeTab.layout !== 'single';
+            const isSplitV = activeTab && activeTab.layout === 'split-v';
+
+            const renderPane = (paneId: string, isSecondary: boolean) => {
+              const isActivePane = activeTab && (
+                (isSecondary && activeTab.activePane === 'secondary') || 
+                (!isSecondary && activeTab.activePane !== 'secondary')
+              );
+
+              return (
+                <div
+                  key={paneId}
+                  className={`flex-1 h-full min-w-0 min-h-0 relative border transition-all duration-200 rounded overflow-hidden flex flex-col ${
+                    isActivePane
+                      ? 'border-[#00b857] shadow-[0_0_15px_rgba(0,184,87,0.12)]'
+                      : 'border-slate-800/80 hover:border-slate-700/60'
+                  }`}
+                  onClick={() => handlePaneFocus(isSecondary ? 'secondary' : 'primary')}
+                  onDragOver={(e) => e.preventDefault()}
+                  onDragEnter={(e) => e.preventDefault()}
+                  onDrop={(e) => handleTerminalDrop(paneId, e)}
+                >
+                  <div
+                    ref={(el) => bindTerminalEl(paneId, el)}
+                    className="w-full h-full p-2 bg-[#050b14]"
+                  />
+
+                  {/* Close split pane button for secondary pane */}
+                  {isSecondary && (
+                    <button
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handleCloseSplit();
+                      }}
+                      className="absolute top-2.5 right-2.5 p-1 bg-red-950/80 hover:bg-red-900 border border-red-800/50 text-white hover:text-red-200 rounded cursor-pointer transition-all flex items-center justify-center shadow-lg hover:scale-105"
+                      title="Close split pane"
+                    >
+                      <X size={10} />
+                    </button>
+                  )}
+
+                  {/* Floating find bar overlay for this pane */}
+                  {showSearch[paneId] && (
+                    <div
+                      className="absolute top-3 right-3 z-30 bg-[#001721]/95 border border-[#113243] rounded-md p-1.5 shadow-2xl flex items-center gap-1.5 animate-scale-in select-none text-[10px] backdrop-blur-md"
+                      onClick={(e) => e.stopPropagation()}
+                    >
+                      <input
+                        type="text"
+                        placeholder="Find..."
+                        value={searchQuery[paneId] || ''}
+                        onChange={(e) => handleSearchChange(paneId, e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            if (e.shiftKey) {
+                              handleSearchPrev(paneId);
+                            } else {
+                              handleSearchNext(paneId);
+                            }
+                          } else if (e.key === 'Escape') {
+                            toggleSearch(paneId, false);
+                          }
+                        }}
+                        autoFocus
+                        className="bg-[#001017] border border-slate-800 text-white px-2 py-1 rounded focus:outline-none focus:border-[#00b857] text-[10px] w-28 font-sans"
+                      />
+                      <button
+                        onClick={() => handleSearchPrev(paneId)}
+                        className="p-1 hover:bg-slate-850 text-slate-400 hover:text-white rounded border-none bg-transparent cursor-pointer font-bold"
+                        title="Find Previous (Shift+Enter)"
+                      >
+                        ▲
+                      </button>
+                      <button
+                        onClick={() => handleSearchNext(paneId)}
+                        className="p-1 hover:bg-slate-850 text-slate-400 hover:text-white rounded border-none bg-transparent cursor-pointer font-bold"
+                        title="Find Next (Enter)"
+                      >
+                        ▼
+                      </button>
+                      <button
+                        onClick={() => toggleSearch(paneId, false)}
+                        className="p-1 hover:bg-slate-850 text-slate-450 hover:text-red-400 rounded border-none bg-transparent cursor-pointer"
+                        title="Close Find (Escape)"
+                      >
+                        <X size={10} />
+                      </button>
+                    </div>
+                  )}
+                </div>
+              );
+            };
+
+            if (!activeTabId) {
+              return <div className="w-full h-full text-slate-400 flex items-center justify-center">No terminal active</div>;
+            }
+
+            if (hasSplit) {
+              return (
+                <div className={`w-full h-full flex gap-3 ${isSplitV ? 'flex-col' : 'flex-row'}`}>
+                  {renderPane(activeTabId, false)}
+                  {renderPane(`${activeTabId}-secondary`, true)}
+                </div>
+              );
+            }
+
+            return renderPane(activeTabId, false);
+          })()}
 
           {/* Autocomplete suggestions overlay */}
           {showSuggestions && suggestions.length > 0 && (
