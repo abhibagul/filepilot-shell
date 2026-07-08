@@ -1,8 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "FilePilot",
+  "productName": "FilePilot Shell",
   "version": "0.1.1",
-  "identifier": "com.filepilot.app",
+  "identifier": "com.filepilot.shell",
   "build": {
     "beforeDevCommand": "npm run dev",
     "devUrl": "http://localhost:1420",
@@ -14,7 +14,7 @@
     "windows": [
       {
         "label": "main",
-        "title": "FilePilot",
+        "title": "FilePilot Shell",
         "dragDropEnabled": false,
         "width": 1400,
         "height": 900,

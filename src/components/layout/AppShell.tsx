@@ -4,11 +4,9 @@ import { Toolbar } from './Toolbar';
 import { TabBar } from './TabBar';
 import { QuickConnectBar } from './QuickConnectBar';
 import { StatusBar } from './StatusBar';
-import { DualPaneView } from '../../views/DualPaneView';
 import { ConnectionModal } from '../connection/ConnectionModal';
-import { SplitPane } from './SplitPane';
-import { TransferPanel } from '../transfer/TransferPanel';
 import { OnboardingModal } from './OnboardingModal';
+import { SshTerminalPanel } from './SshTerminalPanel';
 import { MasterPasswordModal } from '../connection/MasterPasswordModal';
 import { useSecurityStore } from '../../stores/securityStore';
 import { SettingsModal } from './SettingsModal';
@@ -76,8 +74,6 @@ export function AppShell() {
   
   const searchOpen = useFileSystemStore((s) => s.searchOpen);
   const setSearchOpen = useFileSystemStore((s) => s.setSearchOpen);
-  const showMessageLog = useFileSystemStore((s) => s.showMessageLog);
-  const showTransferPanel = useFileSystemStore((s) => s.showTransferPanel);
 
   const showLocalPreview = useFileSystemStore((s) => s.showLocalPreview);
   const showRemotePreview = useFileSystemStore((s) => s.showRemotePreview);
@@ -249,18 +245,7 @@ export function AppShell() {
             if (activeTab?.type === 'ssh-macro-editor') {
               return <SshMacroEditorTabPane key={activeTab.id} tab={activeTab} />;
             }
-            return (() => {
-              const showBottom = showMessageLog || showTransferPanel;
-              if (showBottom) {
-                return (
-                  <SplitPane direction="vertical" initialSize={440} minSize={150}>
-                    <DualPaneView />
-                    <TransferPanel />
-                  </SplitPane>
-                );
-              }
-              return <DualPaneView />;
-            })();
+            return <SshTerminalPanel />;
           })()}
         </div>
 
