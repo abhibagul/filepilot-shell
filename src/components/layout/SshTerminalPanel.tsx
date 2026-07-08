@@ -24,10 +24,14 @@ import {
   FileCode,
   Pin,
   PinOff,
-  Columns,
-  Rows
+  GripHorizontal,
+  Maximize2,
+  Minimize2,
+  Move,
+  LayoutGrid
 } from 'lucide-react';
 
+import { SplitPane } from './SplitPane';
 import 'xterm/css/xterm.css';
 
 const encryptText = (text: string, key: string = 'filepilot_ssh_history_secret') => {
@@ -66,8 +70,12 @@ interface TerminalTab {
   currentDir: string;
   homeDir?: string;
   sftpHomeDir?: string;
-  layout?: 'single' | 'split-h' | 'split-v';
+  layout?: 'single' | 'split-h' | 'split-v' | 'grid' | 'grid-h' | 'grid-v' | 'rows-3-1' | 'rows-1-3';
   activePane?: 'primary' | 'secondary';
+  panes?: string[];
+  activePaneId?: string;
+  splitSizes?: number[];
+  maximizedPaneId?: string;
 }
 
 interface MacroSnippet {
@@ -236,7 +244,6 @@ let globalTabs: TerminalTab[] = [];
 let globalActiveTabId: string | null = null;
 
 export function SshTerminalPanel() {
-  const terminalRef = useRef<HTMLDivElement>(null);
   const terminalsRef = { current: globalTerminals };
 
   const activeConnection = useConnectionStore((s) => s.activeConnection);
@@ -298,10 +305,12 @@ export function SshTerminalPanel() {
     return () => clearInterval(timer);
   }, [keepaliveInterval, tabs]);
 
-  // Synchronize active SSH PTY tab ID to global store for access by Macro Editors
+  // Synchronize active SSH PTY tab/pane ID to global store for access by Macro Editors
   useEffect(() => {
-    useFileSystemStore.getState().setActiveSshTabId(activeTabId);
-  }, [activeTabId]);
+    const tab = tabs.find((t) => t.id === activeTabId);
+    const targetPaneId = tab?.activePaneId || activeTabId;
+    useFileSystemStore.getState().setActiveSshTabId(targetPaneId);
+  }, [activeTabId, tabs]);
 
   // Command typed history state
   const [commandHistory, setCommandHistory] = useState<HistoryItem[]>(() => {
@@ -408,6 +417,9 @@ export function SshTerminalPanel() {
           pass: lastConnectRequest.password || '',
           connectionStatus: 'disconnected',
           currentDir: '~',
+          layout: 'single',
+          panes: [tabId],
+          activePaneId: tabId,
         };
         setActiveTabId(tabId);
         setShowSettings(false);
@@ -425,6 +437,9 @@ export function SshTerminalPanel() {
         pass: '',
         connectionStatus: 'disconnected',
         currentDir: '~',
+        layout: 'single',
+        panes: [tabId],
+        activePaneId: tabId,
       };
       setTabs([newTab]);
       setActiveTabId(tabId);
@@ -463,9 +478,17 @@ export function SshTerminalPanel() {
     activeIndexRef.current = activeIndex;
   }, [showSuggestions, suggestions, activeIndex]);
 
+  const getActivePaneId = () => {
+    if (!activeTabId) return null;
+    const tab = tabsRef.current.find((t) => t.id === activeTabId);
+    if (!tab) return null;
+    return tab.activePaneId || activeTabId;
+  };
+
   const getActiveCommandLine = () => {
-    if (!activeTabId) return '';
-    const session = terminalsRef.current[activeTabId];
+    const paneId = getActivePaneId();
+    if (!paneId) return '';
+    const session = terminalsRef.current[paneId];
     if (!session) return '';
     const buffer = session.term.buffer.active;
     const line = buffer.getLine(buffer.cursorY + buffer.baseY);
@@ -485,33 +508,35 @@ export function SshTerminalPanel() {
   };
 
   const updateCursorPosition = (currentList?: CommandSuggestion[]) => {
-    const cursorEl = terminalRef.current?.querySelector('.xterm-cursor');
-    if (cursorEl) {
-      const rect = cursorEl.getBoundingClientRect();
-      const parentEl = terminalRef.current?.parentElement;
-      const parentRect = parentEl?.getBoundingClientRect();
-      if (parentRect) {
-        const listToUse = currentList || suggestionsRef.current;
-        const estHeight = Math.min(listToUse.length * 26 + 8, 192);
+    const paneId = getActivePaneId();
+    if (!paneId) return;
+    const paneEl = terminalElementsRef.current[paneId];
+    if (paneEl) {
+      const cursorEl = paneEl.querySelector('.xterm-cursor');
+      if (cursorEl) {
+        const rect = cursorEl.getBoundingClientRect();
+        const parentEl = document.getElementById('ssh-terminal-workspace-container');
+        const parentRect = parentEl?.getBoundingClientRect();
+        if (parentRect) {
+          const listToUse = currentList || suggestionsRef.current;
+          const estHeight = Math.min(listToUse.length * 26 + 8, 192);
 
-        // Calculate vertical space
-        const spaceBelow = window.innerHeight - rect.bottom;
-        const spaceAbove = rect.top - parentRect.top;
+          const spaceBelow = window.innerHeight - rect.bottom;
+          const spaceAbove = rect.top - parentRect.top;
 
-        let topPos = rect.bottom - parentRect.top + 4;
-        if (spaceBelow < estHeight + 15 && spaceAbove > spaceBelow) {
-          // Position above the cursor
-          topPos = rect.top - parentRect.top - estHeight - 4;
+          let topPos = rect.bottom - parentRect.top + 4;
+          if (spaceBelow < estHeight + 15 && spaceAbove > spaceBelow) {
+            topPos = rect.top - parentRect.top - estHeight - 4;
+          }
+
+          const maxLeft = parentRect.width - 330;
+          const leftPos = Math.max(10, Math.min(rect.left - parentRect.left, maxLeft));
+
+          setCursorPos({
+            top: topPos,
+            left: leftPos,
+          });
         }
-
-        // Calculate horizontal space to prevent right/left clipping (dropdown is 320px wide)
-        const maxLeft = parentRect.width - 330; // 320px width + 10px buffer
-        const leftPos = Math.max(10, Math.min(rect.left - parentRect.left, maxLeft));
-
-        setCursorPos({
-          top: topPos,
-          left: leftPos,
-        });
       }
     }
   };
@@ -532,7 +557,6 @@ export function SshTerminalPanel() {
     const rawWords = cmdLine.split(/\s+/);
     const lastWord = rawWords[rawWords.length - 1] || '';
 
-    // Hide if command line is empty
     if (!cmdLine.trim()) {
       setShowSuggestions(false);
       return;
@@ -543,10 +567,8 @@ export function SshTerminalPanel() {
     const remoteEntries = useFileSystemStore.getState().remoteEntries;
 
     if (words.length <= 1 && !cmdLine.endsWith(' ')) {
-      // Typing the command itself
       newList = COMMANDS_LIST.filter(c => c.value.toLowerCase().startsWith(firstWord.toLowerCase()));
     } else {
-      // Typing arguments
       const isCd = firstWord === 'cd' || firstWord === 'ls';
       const entries: CommandSuggestion[] = remoteEntries.map(e => ({
         value: e.name,
@@ -575,7 +597,7 @@ export function SshTerminalPanel() {
     } else {
       setShowSuggestions(false);
     }
-  }, [activeTabId]);
+  }, [activeTabId, tabs]);
 
   const acceptSuggestion = useCallback(() => {
     const current = suggestionsRef.current[activeIndexRef.current];
@@ -597,19 +619,23 @@ export function SshTerminalPanel() {
 
     const payload = backspaces + replacement;
     const bytes = Array.from(new TextEncoder().encode(payload));
-    invoke('write_ssh_input', { tabId: activeTabId, data: bytes }).catch(() => {});
+    const paneId = getActivePaneId();
+    invoke('write_ssh_input', { tabId: paneId || activeTabId, data: bytes }).catch(() => {});
 
     setShowSuggestions(false);
-  }, [activeTabId]);
+  }, [activeTabId, tabs]);
 
   useEffect(() => {
     acceptSuggestionRef.current = acceptSuggestion;
   }, [acceptSuggestion]);
 
-  // Click outside listener to dismiss suggestions dropdown
+  // Click outside listener to dismiss suggestions dropdown and snap selector
+  const [showSnapSelector, setShowSnapSelector] = useState(false);
+
   useEffect(() => {
     const handleOutsideClick = () => {
       setShowSuggestions(false);
+      setShowSnapSelector(false);
     };
     window.addEventListener('click', handleOutsideClick);
     return () => window.removeEventListener('click', handleOutsideClick);
@@ -627,6 +653,9 @@ export function SshTerminalPanel() {
       pass: lastConnectRequest?.password || '',
       connectionStatus: 'disconnected',
       currentDir: '~',
+      layout: 'single',
+      panes: [tabId],
+      activePaneId: tabId,
     };
     setTabs([...tabs, newTab]);
     setActiveTabId(tabId);
@@ -634,16 +663,23 @@ export function SshTerminalPanel() {
   };
 
   const handleCloseTab = (tabId: string) => {
-    // Shutdown PTY on backend
-    invoke('close_ssh_pty', { tabId }).catch(() => {});
+    const tab = tabs.find((t) => t.id === tabId);
+    if (tab) {
+      const activePanes = tab.panes || [tabId];
+      activePanes.forEach((paneId: string) => {
+        // Shutdown PTY on backend
+        invoke('close_ssh_pty', { tabId: paneId }).catch(() => {});
 
-    // Clean up local listeners and instance
-    const session = terminalsRef.current[tabId];
-    if (session) {
-      if (session.unlisten) session.unlisten();
-      session.term.dispose();
-      delete terminalsRef.current[tabId];
+        // Clean up local listeners and instance
+        const session = terminalsRef.current[paneId];
+        if (session) {
+          if (session.unlisten) session.unlisten();
+          session.term.dispose();
+          delete terminalsRef.current[paneId];
+        }
+      });
     }
+
     if (connTriggerRef.current[tabId]) {
       delete connTriggerRef.current[tabId];
     }
@@ -754,11 +790,13 @@ export function SshTerminalPanel() {
 
   const runMacro = (command: string) => {
     if (!activeTabId) return;
-    const session = terminalsRef.current[activeTabId];
+    const tab = tabs.find((t) => t.id === activeTabId);
+    const targetPaneId = tab?.activePaneId || activeTabId;
+    const session = terminalsRef.current[targetPaneId];
     if (session && session.term) {
       const fullCommand = command.endsWith('\n') ? command : `${command}\n`;
       const bytes = Array.from(new TextEncoder().encode(fullCommand));
-      invoke('write_ssh_input', { tabId: activeTabId, data: bytes }).catch(() => {});
+      invoke('write_ssh_input', { tabId: targetPaneId, data: bytes }).catch(() => {});
       session.term.focus();
     }
   };
@@ -838,20 +876,33 @@ export function SshTerminalPanel() {
     const startX = e.clientX;
     const startWidth = sidebarWidth;
 
+    document.body.style.cursor = 'col-resize';
+    document.body.style.userSelect = 'none';
+
+    // Get active workspace container width
+    const container = document.getElementById('ssh-terminal-workspace-container');
+    const containerWidth = container ? container.getBoundingClientRect().width : window.innerWidth;
+    const maxAllowedWidth = Math.max(200, Math.round(containerWidth * 0.6)); // Allow up to 60% width max
+
     const handleMouseMove = (moveEvent: MouseEvent) => {
       const deltaX = startX - moveEvent.clientX; // drag left to expand
-      const newWidth = Math.max(160, Math.min(400, startWidth + deltaX));
+      const newWidth = Math.max(160, Math.min(maxAllowedWidth, startWidth + deltaX));
       setSidebarWidth(newWidth);
     };
 
     const handleMouseUp = () => {
       window.removeEventListener('mousemove', handleMouseMove);
       window.removeEventListener('mouseup', handleMouseUp);
-      // Recalculate and resize active terminal cells
+      document.body.style.cursor = '';
+      document.body.style.userSelect = '';
+
+      // Recalculate and resize all active terminal split cells
       setTimeout(() => {
-        if (activeTabId && terminalsRef.current[activeTabId]) {
-          terminalsRef.current[activeTabId].fit.fit();
-        }
+        Object.keys(terminalsRef.current).forEach((paneId) => {
+          try {
+            terminalsRef.current[paneId]?.fit.fit();
+          } catch {}
+        });
       }, 50);
     };
 
@@ -967,6 +1018,10 @@ export function SshTerminalPanel() {
   const [showSearch, setShowSearch] = useState<Record<string, boolean>>({});
   const [searchQuery, setSearchQuery] = useState<Record<string, string>>({});
 
+  // Drag feedback states for reordering splits
+  const [draggingPaneId, setDraggingPaneId] = useState<string | null>(null);
+  const [dragOverPaneId, setDragOverPaneId] = useState<string | null>(null);
+
   const handleSearchChange = (paneId: string, query: string) => {
     setSearchQuery((prev) => ({ ...prev, [paneId]: query }));
     const session = terminalsRef.current[paneId];
@@ -1003,9 +1058,44 @@ export function SshTerminalPanel() {
     }
   };
 
-  // Drag & Drop paste absolute path helper
+  // Drag & Drop paste absolute path helper or split rearrangement
   const handleTerminalDrop = (paneId: string, e: React.DragEvent) => {
     e.preventDefault();
+
+    // Check if it is a pane swap (rearranging splits)
+    const sourcePaneId = e.dataTransfer.getData('text/plain');
+    if (sourcePaneId && activeTabId && (sourcePaneId.startsWith(activeTabId + '-pane') || sourcePaneId === activeTabId)) {
+      if (sourcePaneId !== paneId) {
+        setTabs((prev) =>
+          prev.map((t) => {
+            if (t.id === activeTabId) {
+              const panes = t.panes || [t.id];
+              const idxSource = panes.indexOf(sourcePaneId);
+              const idxTarget = panes.indexOf(paneId);
+              if (idxSource !== -1 && idxTarget !== -1) {
+                const newPanes = [...panes];
+                newPanes[idxSource] = paneId;
+                newPanes[idxTarget] = sourcePaneId;
+                
+                // Trigger xterm refitting on swap
+                setTimeout(() => {
+                  newPanes.forEach((pId) => {
+                    try {
+                      terminalsRef.current[pId]?.fit.fit();
+                    } catch {}
+                  });
+                }, 50);
+
+                return { ...t, panes: newPanes };
+              }
+            }
+            return t;
+          })
+        );
+      }
+      return;
+    }
+
     const draggedItem = useFileSystemStore.getState().draggedItem;
     if (draggedItem && draggedItem.entry) {
       let path = draggedItem.entry.path;
@@ -1020,55 +1110,169 @@ export function SshTerminalPanel() {
     }
   };
 
-  // Split-Screen tab layout helpers
-  const handleSplitTab = (mode: 'split-h' | 'split-v') => {
+  const handleSplitSizeChange = (idx: number, size: number) => {
     if (!activeTabId) return;
-    
+    setTabs((prev) =>
+      prev.map((t) => {
+        if (t.id === activeTabId) {
+          const currentSizes = t.splitSizes || [];
+          const nextSizes = [...currentSizes];
+          for (let i = 0; i <= idx; i++) {
+            if (nextSizes[i] === undefined) {
+              if (i === 0) {
+                nextSizes[i] = t.layout === 'split-v' || t.layout === 'grid' ? 250 : 50;
+              } else {
+                nextSizes[i] = 50;
+              }
+            }
+          }
+          nextSizes[idx] = Math.round(size);
+          return { ...t, splitSizes: nextSizes };
+        }
+        return t;
+      })
+    );
+  };
+
+  const handleToggleMaximizePane = (paneId: string) => {
+    if (!activeTabId) return;
+    setTabs((prev) =>
+      prev.map((t) => {
+        if (t.id === activeTabId) {
+          const isCurrentlyMaximized = t.maximizedPaneId === paneId;
+          return {
+            ...t,
+            maximizedPaneId: isCurrentlyMaximized ? undefined : paneId,
+          };
+        }
+        return t;
+      })
+    );
+
+    // Fit terminals on grid dimensions change
+    setTimeout(() => {
+      Object.keys(terminalsRef.current).forEach((pId) => {
+        try {
+          terminalsRef.current[pId]?.fit.fit();
+        } catch {}
+      });
+    }, 50);
+  };
+
+  // Add a new split pane (up to 4 max)
+  const handleAddNewSplit = () => {
+    if (!activeTabId) return;
+    const tab = tabs.find((t) => t.id === activeTabId);
+    if (!tab) return;
+
+    const activePanes = tab.panes || [activeTabId];
+    if (activePanes.length >= 4) return; // Cap at 4 splits
+
+    const nextIndex = activePanes.length + 1;
+    const newPaneId = `${activeTabId}-pane${nextIndex}`;
+    const newPanes = [...activePanes, newPaneId];
+
+    // Progression layout rules:
+    // 2 panes -> split-h (columns)
+    // 3 panes -> grid-h (horizontal grid)
+    // 4 panes -> grid-v (quad grid)
+    let targetLayout = tab.layout || 'single';
+    if (newPanes.length === 2) {
+      targetLayout = 'split-h';
+    } else if (newPanes.length === 3) {
+      targetLayout = 'grid-h';
+    } else if (newPanes.length === 4) {
+      targetLayout = 'grid-v';
+    }
+
     setTabs((prev) =>
       prev.map((t) =>
         t.id === activeTabId
-          ? { ...t, layout: mode, activePane: 'secondary' }
+          ? {
+              ...t,
+              layout: targetLayout,
+              panes: newPanes,
+              activePaneId: newPaneId,
+              splitSizes: undefined,
+            }
           : t
       )
     );
 
-    const tab = tabs.find((t) => t.id === activeTabId);
-    if (tab) {
-      const secondaryId = `${activeTabId}-secondary`;
-      connTriggerRef.current[secondaryId] = (connTriggerRef.current[secondaryId] || 0) + 1;
-      setConnTrigger((t) => t + 1);
-    }
+    // Trigger connection for the new split pane
+    connTriggerRef.current[newPaneId] = (connTriggerRef.current[newPaneId] || 0) + 1;
+    setConnTrigger((t) => t + 1);
   };
 
-  const handleCloseSplit = () => {
+  // Rearrange existing splits layout mode without adding/removing panes
+  const handleSetLayout = (layoutMode: 'split-h' | 'split-v' | 'grid-h' | 'grid-v' | 'rows-3-1' | 'rows-1-3') => {
     if (!activeTabId) return;
-    const secondaryId = `${activeTabId}-secondary`;
-    
-    invoke('close_ssh_pty', { tabId: secondaryId }).catch(() => {});
+    setTabs((prev) =>
+      prev.map((t) =>
+        t.id === activeTabId
+          ? {
+              ...t,
+              layout: layoutMode,
+              splitSizes: undefined,
+            }
+          : t
+      )
+    );
+    // Fit cells for all active terminals
+    setTimeout(() => {
+      const activePanes = terminalsRef.current;
+      Object.keys(activePanes).forEach((pId) => {
+        try {
+          terminalsRef.current[pId]?.fit.fit();
+        } catch {}
+      });
+    }, 50);
+  };
 
-    const session = terminalsRef.current[secondaryId];
+  const handleClosePane = (paneIdToClose: string) => {
+    if (!activeTabId) return;
+    const tab = tabs.find((t) => t.id === activeTabId);
+    if (!tab) return;
+
+    const activePanes = tab.panes || [activeTabId];
+    if (activePanes.length <= 1) return; // Cannot close the last pane
+
+    // Close PTY session on backend
+    invoke('close_ssh_pty', { tabId: paneIdToClose }).catch(() => {});
+
+    // Clean up terminal reference
+    const session = terminalsRef.current[paneIdToClose];
     if (session) {
       if (session.unlisten) session.unlisten();
       session.term.dispose();
-      delete terminalsRef.current[secondaryId];
+      delete terminalsRef.current[paneIdToClose];
     }
+
+    const newPanes = activePanes.filter((id: string) => id !== paneIdToClose);
+    const newActivePaneId = tab.activePaneId === paneIdToClose ? newPanes[newPanes.length - 1] : tab.activePaneId;
 
     setTabs((prev) =>
       prev.map((t) =>
         t.id === activeTabId
-          ? { ...t, layout: 'single', activePane: 'primary' }
+          ? {
+              ...t,
+              layout: newPanes.length > 2 ? 'grid' : (t.layout === 'grid' ? 'split-h' : t.layout),
+              panes: newPanes,
+              activePaneId: newActivePaneId,
+              maximizedPaneId: t.maximizedPaneId === paneIdToClose ? undefined : t.maximizedPaneId,
+              splitSizes: undefined,
+            }
           : t
       )
     );
   };
 
-  const handlePaneFocus = (pane: 'primary' | 'secondary') => {
+  const handlePaneFocus = (paneId: string) => {
     if (!activeTabId) return;
     setTabs((prev) =>
-      prev.map((t) => (t.id === activeTabId ? { ...t, activePane: pane } : t))
+      prev.map((t) => (t.id === activeTabId ? { ...t, activePaneId: paneId } : t))
     );
-    const targetId = pane === 'secondary' ? `${activeTabId}-secondary` : activeTabId;
-    const session = terminalsRef.current[targetId];
+    const session = terminalsRef.current[paneId];
     if (session) {
       session.term.focus();
     }
@@ -1085,10 +1289,31 @@ export function SshTerminalPanel() {
           el.innerHTML = '';
           session.term.open(el);
           session.fit.fit();
-          session.term.focus();
+          
+          const tab = tabsRef.current.find((t) => t.id === activeTabId);
+          if (tab && paneId === tab.activePaneId) {
+            session.term.focus();
+          }
         }
       }
+
+      // DOM-level focus listener to coordinate pane selection on viewport clicks
+      const handleFocus = () => {
+        const tab = tabsRef.current.find((t) => t.id === activeTabId);
+        if (tab && tab.activePaneId !== paneId) {
+          setTabs((prev) =>
+            prev.map((t) => (t.id === activeTabId ? { ...t, activePaneId: paneId } : t))
+          );
+        }
+      };
+      
+      el.addEventListener('focusin', handleFocus);
+      (el as any)._focusHandler = handleFocus;
     } else {
+      const oldEl = terminalElementsRef.current[paneId];
+      if (oldEl && (oldEl as any)._focusHandler) {
+        oldEl.removeEventListener('focusin', (oldEl as any)._focusHandler);
+      }
       delete terminalElementsRef.current[paneId];
     }
   };
@@ -1133,6 +1358,7 @@ export function SshTerminalPanel() {
     });
 
     terminalsRef.current[paneId] = { term, fit: fitAddon, search: searchAddon };
+
 
     // Bind DOM container if already rendered
     const el = terminalElementsRef.current[paneId];
@@ -1361,11 +1587,10 @@ export function SshTerminalPanel() {
     setSshUser(tab.user);
     setSshPass(tab.pass);
 
-    ensureTerminalConnected(activeTabId, tab);
-
-    if (tab.layout && tab.layout !== 'single') {
-      ensureTerminalConnected(`${activeTabId}-secondary`, tab);
-    }
+    const activePanes = tab.panes || [activeTabId];
+    activePanes.forEach((paneId) => {
+      ensureTerminalConnected(paneId, tab);
+    });
   }, [activeTabId, connTrigger, tabs]);
 
   // Observer coordinating resizing on panel resizing completions
@@ -1394,37 +1619,59 @@ export function SshTerminalPanel() {
     };
   }, []);
 
-  // Context menu right click handler
+  // Context menu right click copy / paste handler (MobaXterm/PuTTY style)
   useEffect(() => {
     const handleContextMenu = async (e: MouseEvent) => {
       if (!activeTabId) return;
       const tab = tabs.find(t => t.id === activeTabId);
-      const activePane = tab?.activePane || 'primary';
-      const paneId = activePane === 'secondary' ? `${activeTabId}-secondary` : activeTabId;
+      if (!tab) return;
+      const activePanes = tab.panes || [activeTabId];
 
-      // Check if click was within secondary viewport
-      const secondaryEl = terminalElementsRef.current[`${activeTabId}-secondary`];
-      const isSecondaryClick = secondaryEl && secondaryEl.contains(e.target as Node);
-      const targetPaneId = isSecondaryClick ? `${activeTabId}-secondary` : paneId;
+      // Find which pane element contains the clicked context menu target
+      let targetPaneId = tab.activePaneId || activeTabId;
+      let clickedInsideTerminal = false;
+      for (const paneId of activePanes) {
+        const el = terminalElementsRef.current[paneId];
+        if (el && el.contains(e.target as Node)) {
+          targetPaneId = paneId;
+          clickedInsideTerminal = true;
+          break;
+        }
+      }
+
+      if (!clickedInsideTerminal) return; // Only capture right clicks inside terminal viewports
 
       e.preventDefault();
       try {
-        const text = await navigator.clipboard.readText();
-        if (text) {
-          const bytes = Array.from(new TextEncoder().encode(text));
-          invoke('write_ssh_input', { tabId: targetPaneId, data: bytes }).catch(() => {});
+        // Focus the target pane
+        handlePaneFocus(targetPaneId);
+
+        const session = terminalsRef.current[targetPaneId];
+        const hasSelection = session && session.term.hasSelection();
+
+        if (hasSelection) {
+          // Copy selection to clipboard
+          const selectedText = session.term.getSelection();
+          await navigator.clipboard.writeText(selectedText);
+          session.term.clearSelection();
+        } else {
+          // Paste clipboard content to terminal PTY input
+          const text = await navigator.clipboard.readText();
+          if (text) {
+            const bytes = Array.from(new TextEncoder().encode(text));
+            invoke('write_ssh_input', { tabId: targetPaneId, data: bytes }).catch(() => {});
+          }
         }
       } catch (err) {
-        console.error('Failed to read clipboard:', err);
+        console.error('Failed to handle right click copy/paste:', err);
       }
     };
-
 
     window.addEventListener('contextmenu', handleContextMenu);
     return () => {
       window.removeEventListener('contextmenu', handleContextMenu);
     };
-  }, [activeTabId, connTrigger]);
+  }, [activeTabId, tabs, connTrigger]);
 
 
 
@@ -1598,28 +1845,275 @@ export function SshTerminalPanel() {
 
           {activeTab && activeTab.connectionStatus === 'connected' && (
             <>
+              {/* Add Split Panel Button */}
               <button
-                onClick={() => handleSplitTab('split-h')}
-                className={`p-1.5 rounded-lg border transition-all cursor-pointer flex items-center bg-transparent ${
-                  activeTab.layout === 'split-h'
-                    ? 'border-[#00b857] text-[#00b857] hover:bg-[#00b857]/10'
-                    : 'border-slate-800 hover:border-slate-700 text-slate-400 hover:text-white'
-                }`}
-                title="Split pane vertically (Side-by-Side)"
+                onClick={handleAddNewSplit}
+                disabled={activeTab.panes && activeTab.panes.length >= 4}
+                className="p-1.5 rounded-lg border border-slate-800 hover:border-slate-750 hover:bg-slate-800/25 text-slate-400 hover:text-white transition-all bg-transparent disabled:opacity-30 disabled:cursor-not-allowed cursor-pointer flex items-center gap-1 shrink-0"
+                title="Add new split console panel (Up to 4)"
               >
-                <Columns size={11} />
+                <Plus size={11} />
+                <span className="text-[9px] font-bold uppercase tracking-wider font-mono">Add Console</span>
               </button>
-              <button
-                onClick={() => handleSplitTab('split-v')}
-                className={`p-1.5 rounded-lg border transition-all cursor-pointer flex items-center bg-transparent ${
-                  activeTab.layout === 'split-v'
-                    ? 'border-[#00b857] text-[#00b857] hover:bg-[#00b857]/10'
-                    : 'border-slate-800 hover:border-slate-700 text-slate-400 hover:text-white'
-                }`}
-                title="Split pane horizontally (Stacked)"
-              >
-                <Rows size={11} />
-              </button>
+
+              {/* Layout Snap Selector (visible if splits count > 1) */}
+              {activeTab.panes && activeTab.panes.length > 1 && (
+                <>
+                  <div className="h-3 w-px bg-slate-800 mx-1" />
+                  
+                  <div className="relative">
+                    <button
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setShowSnapSelector(!showSnapSelector);
+                      }}
+                      className={`p-1.5 rounded-lg border transition-all cursor-pointer flex items-center bg-transparent gap-1 ${
+                        showSnapSelector
+                          ? 'border-[#00b857] text-[#00b857] hover:bg-[#00b857]/10 bg-[#00b857]/5'
+                          : 'border-slate-800 hover:border-slate-700 text-slate-400 hover:text-white'
+                      }`}
+                      title="Select terminal snap layout template (Windows 11 snap style)"
+                    >
+                      <LayoutGrid size={11} />
+                      <span className="text-[9px] font-bold uppercase tracking-wider font-mono">Snap Layouts</span>
+                    </button>
+
+                    {showSnapSelector && (
+                      <div
+                        className="absolute top-8 right-0 z-50 bg-[#001721]/95 border border-[#113243] rounded-lg shadow-[0_10px_45px_rgba(0,184,87,0.2)] p-3 w-64 backdrop-blur-md animate-scale-in"
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        <span className="block text-[8.5px] font-bold text-slate-400 uppercase tracking-widest mb-2.5 text-left border-b border-slate-800/80 pb-1">
+                          Snap to Grid Templates:
+                        </span>
+                        
+                        <div className="grid grid-cols-2 gap-3.5">
+                          {activeTab.panes.length === 2 && (
+                            <>
+                              {/* 2-pane Columns */}
+                              <div
+                                onClick={() => {
+                                  handleSetLayout('split-h');
+                                  setShowSnapSelector(false);
+                                }}
+                                className="flex flex-col gap-1.5 cursor-pointer group"
+                              >
+                                <div className="flex w-full h-10 gap-0.5 border border-slate-800 group-hover:border-[#00b857] rounded bg-slate-950 p-1 transition-all duration-200 shadow-inner group-hover:shadow-[0_0_10px_rgba(0,184,87,0.1)]">
+                                  <div className="flex-1 bg-slate-700 group-hover:bg-[#00b857]/45 rounded transition-colors" />
+                                  <div className="flex-1 bg-slate-700 group-hover:bg-[#00b857]/45 rounded transition-colors" />
+                                </div>
+                                <span className="text-[8px] font-bold uppercase tracking-wider text-slate-450 group-hover:text-[#00b857] text-center font-mono">
+                                  Columns (1x2)
+                                </span>
+                              </div>
+
+                              {/* 2-pane Rows */}
+                              <div
+                                onClick={() => {
+                                  handleSetLayout('split-v');
+                                  setShowSnapSelector(false);
+                                }}
+                                className="flex flex-col gap-1.5 cursor-pointer group"
+                              >
+                                <div className="flex flex-col w-full h-10 gap-0.5 border border-slate-800 group-hover:border-[#00b857] rounded bg-slate-950 p-1 transition-all duration-200 shadow-inner group-hover:shadow-[0_0_10px_rgba(0,184,87,0.1)]">
+                                  <div className="flex-1 bg-slate-700 group-hover:bg-[#00b857]/45 rounded transition-colors" />
+                                  <div className="flex-1 bg-slate-700 group-hover:bg-[#00b857]/45 rounded transition-colors" />
+                                </div>
+                                <span className="text-[8px] font-bold uppercase tracking-wider text-slate-450 group-hover:text-[#00b857] text-center font-mono">
+                                  Rows (2x1)
+                                </span>
+                              </div>
+                            </>
+                          )}
+
+                          {activeTab.panes.length === 3 && (
+                            <>
+                              {/* 3-pane Columns */}
+                              <div
+                                onClick={() => {
+                                  handleSetLayout('split-h');
+                                  setShowSnapSelector(false);
+                                }}
+                                className="flex flex-col gap-1.5 cursor-pointer group"
+                              >
+                                <div className="flex w-full h-10 gap-0.5 border border-slate-800 group-hover:border-[#00b857] rounded bg-slate-950 p-1 transition-all duration-200 shadow-inner group-hover:shadow-[0_0_10px_rgba(0,184,87,0.1)]">
+                                  <div className="flex-1 bg-slate-700 group-hover:bg-[#00b857]/45 rounded transition-colors" />
+                                  <div className="flex-1 bg-slate-700 group-hover:bg-[#00b857]/45 rounded transition-colors" />
+                                  <div className="flex-1 bg-slate-700 group-hover:bg-[#00b857]/45 rounded transition-colors" />
+                                </div>
+                                <span className="text-[8px] font-bold uppercase tracking-wider text-slate-450 group-hover:text-[#00b857] text-center font-mono">
+                                  Columns (1x3)
+                                </span>
+                              </div>
+
+                              {/* 3-pane Rows */}
+                              <div
+                                onClick={() => {
+                                  handleSetLayout('split-v');
+                                  setShowSnapSelector(false);
+                                }}
+                                className="flex flex-col gap-1.5 cursor-pointer group"
+                              >
+                                <div className="flex flex-col w-full h-10 gap-0.5 border border-slate-800 group-hover:border-[#00b857] rounded bg-slate-950 p-1 transition-all duration-200 shadow-inner group-hover:shadow-[0_0_10px_rgba(0,184,87,0.1)]">
+                                  <div className="flex-1 bg-slate-700 group-hover:bg-[#00b857]/45 rounded transition-colors" />
+                                  <div className="flex-1 bg-slate-700 group-hover:bg-[#00b857]/45 rounded transition-colors" />
+                                  <div className="flex-1 bg-slate-700 group-hover:bg-[#00b857]/45 rounded transition-colors" />
+                                </div>
+                                <span className="text-[8px] font-bold uppercase tracking-wider text-slate-450 group-hover:text-[#00b857] text-center font-mono">
+                                  Rows (3x1)
+                                </span>
+                              </div>
+
+                              {/* Grid H */}
+                              <div
+                                onClick={() => {
+                                  handleSetLayout('grid-h');
+                                  setShowSnapSelector(false);
+                                }}
+                                className="flex flex-col gap-1.5 cursor-pointer group"
+                              >
+                                <div className="flex w-full h-10 gap-0.5 border border-slate-800 group-hover:border-[#00b857] rounded bg-slate-950 p-1 transition-all duration-200 shadow-inner group-hover:shadow-[0_0_10px_rgba(0,184,87,0.1)]">
+                                  <div className="flex-1 bg-slate-700 group-hover:bg-[#00b857]/45 rounded transition-colors" />
+                                  <div className="flex-1 flex flex-col gap-0.5">
+                                    <div className="flex-1 bg-slate-700 group-hover:bg-[#00b857]/45 rounded transition-colors" />
+                                    <div className="flex-1 bg-slate-700 group-hover:bg-[#00b857]/45 rounded transition-colors" />
+                                  </div>
+                                </div>
+                                <span className="text-[8px] font-bold uppercase tracking-wider text-slate-450 group-hover:text-[#00b857] text-center font-mono">
+                                  Grid Horizontal
+                                </span>
+                              </div>
+
+                              {/* Grid V */}
+                              <div
+                                onClick={() => {
+                                  handleSetLayout('grid-v');
+                                  setShowSnapSelector(false);
+                                }}
+                                className="flex flex-col gap-1.5 cursor-pointer group"
+                              >
+                                <div className="flex flex-col w-full h-10 gap-0.5 border border-slate-800 group-hover:border-[#00b857] rounded bg-slate-950 p-1 transition-all duration-200 shadow-inner group-hover:shadow-[0_0_10px_rgba(0,184,87,0.1)]">
+                                  <div className="flex-1 bg-slate-700 group-hover:bg-[#00b857]/45 rounded transition-colors" />
+                                  <div className="flex-1 flex gap-0.5">
+                                    <div className="flex-1 bg-slate-700 group-hover:bg-[#00b857]/45 rounded transition-colors" />
+                                    <div className="flex-1 bg-slate-700 group-hover:bg-[#00b857]/45 rounded transition-colors" />
+                                  </div>
+                                </div>
+                                <span className="text-[8px] font-bold uppercase tracking-wider text-slate-450 group-hover:text-[#00b857] text-center font-mono">
+                                  Grid Vertical
+                                </span>
+                              </div>
+                            </>
+                          )}
+
+                          {activeTab.panes.length === 4 && (
+                            <>
+                              {/* 4-pane Columns */}
+                              <div
+                                onClick={() => {
+                                  handleSetLayout('split-h');
+                                  setShowSnapSelector(false);
+                                }}
+                                className="flex flex-col gap-1.5 cursor-pointer group"
+                              >
+                                <div className="flex w-full h-10 gap-0.5 border border-slate-800 group-hover:border-[#00b857] rounded bg-slate-950 p-1 transition-all duration-200 shadow-inner group-hover:shadow-[0_0_10px_rgba(0,184,87,0.1)]">
+                                  <div className="flex-1 bg-slate-700 group-hover:bg-[#00b857]/45 rounded transition-colors" />
+                                  <div className="flex-1 bg-slate-700 group-hover:bg-[#00b857]/45 rounded transition-colors" />
+                                  <div className="flex-1 bg-slate-700 group-hover:bg-[#00b857]/45 rounded transition-colors" />
+                                  <div className="flex-1 bg-slate-700 group-hover:bg-[#00b857]/45 rounded transition-colors" />
+                                </div>
+                                <span className="text-[8px] font-bold uppercase tracking-wider text-slate-450 group-hover:text-[#00b857] text-center font-mono">
+                                  Columns (1x4)
+                                </span>
+                              </div>
+
+                              {/* 4-pane Rows */}
+                              <div
+                                onClick={() => {
+                                  handleSetLayout('split-v');
+                                  setShowSnapSelector(false);
+                                }}
+                                className="flex flex-col gap-1.5 cursor-pointer group"
+                              >
+                                <div className="flex flex-col w-full h-10 gap-0.5 border border-slate-800 group-hover:border-[#00b857] rounded bg-slate-950 p-1 transition-all duration-200 shadow-inner group-hover:shadow-[0_0_10px_rgba(0,184,87,0.1)]">
+                                  <div className="flex-1 bg-slate-700 group-hover:bg-[#00b857]/45 rounded transition-colors" />
+                                  <div className="flex-1 bg-slate-700 group-hover:bg-[#00b857]/45 rounded transition-colors" />
+                                  <div className="flex-1 bg-slate-700 group-hover:bg-[#00b857]/45 rounded transition-colors" />
+                                  <div className="flex-1 bg-slate-700 group-hover:bg-[#00b857]/45 rounded transition-colors" />
+                                </div>
+                                <span className="text-[8px] font-bold uppercase tracking-wider text-slate-450 group-hover:text-[#00b857] text-center font-mono">
+                                  Rows (4x1)
+                                </span>
+                              </div>
+
+                              {/* Quad Grid */}
+                              <div
+                                onClick={() => {
+                                  handleSetLayout('grid-v');
+                                  setShowSnapSelector(false);
+                                }}
+                                className="flex flex-col gap-1.5 cursor-pointer group"
+                              >
+                                <div className="grid grid-cols-2 w-full h-10 gap-0.5 border border-slate-800 group-hover:border-[#00b857] rounded bg-slate-950 p-1 transition-all duration-200 shadow-inner group-hover:shadow-[0_0_10px_rgba(0,184,87,0.1)]">
+                                  <div className="bg-slate-700 group-hover:bg-[#00b857]/45 rounded transition-colors" />
+                                  <div className="bg-slate-700 group-hover:bg-[#00b857]/45 rounded transition-colors" />
+                                  <div className="bg-slate-700 group-hover:bg-[#00b857]/45 rounded transition-colors" />
+                                  <div className="bg-slate-700 group-hover:bg-[#00b857]/45 rounded transition-colors" />
+                                </div>
+                                <span className="text-[8px] font-bold uppercase tracking-wider text-slate-450 group-hover:text-[#00b857] text-center font-mono">
+                                  Quad Grid (2x2)
+                                </span>
+                              </div>
+
+                              {/* 3 Top / 1 Bottom */}
+                              <div
+                                onClick={() => {
+                                  handleSetLayout('rows-3-1');
+                                  setShowSnapSelector(false);
+                                }}
+                                className="flex flex-col gap-1.5 cursor-pointer group"
+                              >
+                                <div className="flex flex-col w-full h-10 gap-0.5 border border-slate-800 group-hover:border-[#00b857] rounded bg-slate-950 p-1 transition-all duration-200 shadow-inner group-hover:shadow-[0_0_10px_rgba(0,184,87,0.1)]">
+                                  <div className="flex-1 flex gap-0.5">
+                                    <div className="flex-1 bg-slate-700 group-hover:bg-[#00b857]/45 rounded transition-colors" />
+                                    <div className="flex-1 bg-slate-700 group-hover:bg-[#00b857]/45 rounded transition-colors" />
+                                    <div className="flex-1 bg-slate-700 group-hover:bg-[#00b857]/45 rounded transition-colors" />
+                                  </div>
+                                  <div className="h-3 bg-slate-700 group-hover:bg-[#00b857]/45 rounded transition-colors" />
+                                </div>
+                                <span className="text-[8px] font-bold uppercase tracking-wider text-slate-450 group-hover:text-[#00b857] text-center font-mono">
+                                  3 Top / 1 Bottom
+                                </span>
+                              </div>
+
+                              {/* 1 Top / 3 Bottom */}
+                              <div
+                                onClick={() => {
+                                  handleSetLayout('rows-1-3');
+                                  setShowSnapSelector(false);
+                                }}
+                                className="flex flex-col gap-1.5 cursor-pointer group col-span-2 mx-auto w-28"
+                              >
+                                <div className="flex flex-col w-full h-10 gap-0.5 border border-slate-800 group-hover:border-[#00b857] rounded bg-slate-950 p-1 transition-all duration-200 shadow-inner group-hover:shadow-[0_0_10px_rgba(0,184,87,0.1)]">
+                                  <div className="h-3 bg-slate-700 group-hover:bg-[#00b857]/45 rounded transition-colors" />
+                                  <div className="flex-1 flex gap-0.5">
+                                    <div className="flex-1 bg-slate-700 group-hover:bg-[#00b857]/45 rounded transition-colors" />
+                                    <div className="flex-1 bg-slate-700 group-hover:bg-[#00b857]/45 rounded transition-colors" />
+                                    <div className="flex-1 bg-slate-700 group-hover:bg-[#00b857]/45 rounded transition-colors" />
+                                  </div>
+                                </div>
+                                <span className="text-[8px] font-bold uppercase tracking-wider text-slate-450 group-hover:text-[#00b857] text-center font-mono">
+                                  1 Top / 3 Bottom
+                                </span>
+                              </div>
+                            </>
+                          )}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                </>
+              )}
             </>
           )}
         </div>
@@ -1699,97 +2193,195 @@ export function SshTerminalPanel() {
       {/* Terminal Workspace + Macros panel layout */}
       <div id="ssh-terminal-workspace-container" className="flex-1 flex w-full h-full min-h-0 relative">
         {/* Terminal screen */}
-        <div className="flex-1 h-full p-3 bg-[#050b14] relative">
+        <div className="flex-1 min-w-0 h-full p-3 bg-[#050b14] relative">
           {(() => {
-            const hasSplit = activeTab && activeTab.layout && activeTab.layout !== 'single';
-            const isSplitV = activeTab && activeTab.layout === 'split-v';
+            const activePanes = (activeTab && activeTab.panes) || (activeTabId ? [activeTabId] : []);
+            const numPanes = activePanes.length;
 
-            const renderPane = (paneId: string, isSecondary: boolean) => {
-              const isActivePane = activeTab && (
-                (isSecondary && activeTab.activePane === 'secondary') || 
-                (!isSecondary && activeTab.activePane !== 'secondary')
-              );
+            const renderPane = (paneId: string, _idx?: number) => {
+              const isActivePane = activeTab && activeTab.activePaneId === paneId;
+              const consoleIndex = activePanes.indexOf(paneId) + 1;
+              const paneTitle = `Console #${consoleIndex}`;
 
               return (
                 <div
                   key={paneId}
-                  className={`flex-1 h-full min-w-0 min-h-0 relative border transition-all duration-200 rounded overflow-hidden flex flex-col ${
-                    isActivePane
+                  className={`w-full h-full min-w-0 min-h-0 relative border transition-all duration-200 rounded overflow-hidden flex flex-col ${
+                    draggingPaneId === paneId
+                      ? 'opacity-40 border-slate-700/50 scale-[0.98]'
+                      : dragOverPaneId === paneId
+                      ? 'border-[#00b857] border-dashed bg-[#00b857]/5 shadow-[0_0_20px_rgba(0,184,87,0.2)] scale-[1.01] z-20'
+                      : isActivePane
                       ? 'border-[#00b857] shadow-[0_0_15px_rgba(0,184,87,0.12)]'
                       : 'border-slate-800/80 hover:border-slate-700/60'
                   }`}
-                  onClick={() => handlePaneFocus(isSecondary ? 'secondary' : 'primary')}
-                  onDragOver={(e) => e.preventDefault()}
-                  onDragEnter={(e) => e.preventDefault()}
-                  onDrop={(e) => handleTerminalDrop(paneId, e)}
+                  onClick={() => handlePaneFocus(paneId)}
+                  onDragOver={(e) => {
+                    e.preventDefault();
+                  }}
+                  onDragEnter={(e) => {
+                    e.preventDefault();
+                    if (draggingPaneId && draggingPaneId !== paneId) {
+                      setDragOverPaneId(paneId);
+                    }
+                  }}
+                  onDragLeave={() => {
+                    if (dragOverPaneId === paneId) {
+                      setDragOverPaneId(null);
+                    }
+                  }}
+                  onDrop={(e) => {
+                    setDraggingPaneId(null);
+                    setDragOverPaneId(null);
+                    handleTerminalDrop(paneId, e);
+                  }}
                 >
-                  <div
-                    ref={(el) => bindTerminalEl(paneId, el)}
-                    className="w-full h-full p-2 bg-[#050b14]"
-                  />
-
-                  {/* Close split pane button for secondary pane */}
-                  {isSecondary && (
-                    <button
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        handleCloseSplit();
-                      }}
-                      className="absolute top-2.5 right-2.5 p-1 bg-red-950/80 hover:bg-red-900 border border-red-800/50 text-white hover:text-red-200 rounded cursor-pointer transition-all flex items-center justify-center shadow-lg hover:scale-105"
-                      title="Close split pane"
-                    >
-                      <X size={10} />
-                    </button>
-                  )}
-
-                  {/* Floating find bar overlay for this pane */}
-                  {showSearch[paneId] && (
-                    <div
-                      className="absolute top-3 right-3 z-30 bg-[#001721]/95 border border-[#113243] rounded-md p-1.5 shadow-2xl flex items-center gap-1.5 animate-scale-in select-none text-[10px] backdrop-blur-md"
-                      onClick={(e) => e.stopPropagation()}
-                    >
-                      <input
-                        type="text"
-                        placeholder="Find..."
-                        value={searchQuery[paneId] || ''}
-                        onChange={(e) => handleSearchChange(paneId, e.target.value)}
-                        onKeyDown={(e) => {
-                          if (e.key === 'Enter') {
-                            if (e.shiftKey) {
-                              handleSearchPrev(paneId);
-                            } else {
-                              handleSearchNext(paneId);
-                            }
-                          } else if (e.key === 'Escape') {
-                            toggleSearch(paneId, false);
-                          }
+                  {/* Pane Header (Drag Handle + Title + Actions) */}
+                  <div 
+                    className="h-7 px-2.5 bg-[#001017] border-b border-slate-800/80 flex items-center justify-between select-none shrink-0"
+                    onDragOver={(e) => e.preventDefault()}
+                  >
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      {/* Drag handle icon */}
+                      <div
+                        draggable
+                        onDragStart={(e) => {
+                          setDraggingPaneId(paneId);
+                          e.dataTransfer.effectAllowed = 'move';
+                          e.dataTransfer.setData('text/plain', paneId);
+                          
+                          // Create a custom styled green drag-ghost badge
+                          const dragImage = document.createElement('div');
+                          dragImage.className = 'fixed pointer-events-none bg-[#00b857] text-white px-3 py-1.5 rounded-lg text-xs font-mono font-bold flex items-center gap-1.5 shadow-2xl z-50 border border-emerald-450/40 uppercase tracking-wider scale-95';
+                          dragImage.style.top = '-1000px';
+                          dragImage.innerHTML = `
+                            <svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" style="margin-right: 2px;"><path d="m15 9-3-3-3 3"/><path d="m9 15 3 3 3-3"/><path d="m15 9-3 3H3"/><path d="m9 15 3-3h12"/></svg>
+                            <span>Move ${paneTitle}</span>
+                          `;
+                          document.body.appendChild(dragImage);
+                          e.dataTransfer.setDragImage(dragImage, 15, 15);
+                          // Clean up dynamically created element instantly after browser registers it
+                          setTimeout(() => dragImage.remove(), 0);
                         }}
-                        autoFocus
-                        className="bg-[#001017] border border-slate-800 text-white px-2 py-1 rounded focus:outline-none focus:border-[#00b857] text-[10px] w-28 font-sans"
-                      />
-                      <button
-                        onClick={() => handleSearchPrev(paneId)}
-                        className="p-1 hover:bg-slate-850 text-slate-400 hover:text-white rounded border-none bg-transparent cursor-pointer font-bold"
-                        title="Find Previous (Shift+Enter)"
+                        onDragEnd={() => {
+                          setDraggingPaneId(null);
+                          setDragOverPaneId(null);
+                        }}
+                        className="cursor-grab active:cursor-grabbing text-slate-500 hover:text-slate-300 p-0.5 rounded hover:bg-slate-800/50 transition-colors shrink-0"
+                        title="Drag to rearrange pane"
                       >
-                        ▲
-                      </button>
-                      <button
-                        onClick={() => handleSearchNext(paneId)}
-                        className="p-1 hover:bg-slate-850 text-slate-400 hover:text-white rounded border-none bg-transparent cursor-pointer font-bold"
-                        title="Find Next (Enter)"
-                      >
-                        ▼
-                      </button>
-                      <button
-                        onClick={() => toggleSearch(paneId, false)}
-                        className="p-1 hover:bg-slate-850 text-slate-450 hover:text-red-400 rounded border-none bg-transparent cursor-pointer"
-                        title="Close Find (Escape)"
-                      >
-                        <X size={10} />
-                      </button>
+                        <GripHorizontal size={12} />
+                      </div>
+                      
+                      <span className={`text-[10px] font-mono font-semibold truncate ${
+                        isActivePane ? 'text-[#00b857]' : 'text-slate-400'
+                      }`}>
+                        {paneTitle}
+                      </span>
                     </div>
-                  )}
+
+                    <div className="flex items-center gap-1">
+                      {/* Maximize / Restore button (show if there is more than 1 pane) */}
+                      {numPanes > 1 && (
+                        <button
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleToggleMaximizePane(paneId);
+                          }}
+                          className="p-1 hover:bg-slate-800/60 text-slate-500 hover:text-slate-200 rounded cursor-pointer transition-colors flex items-center justify-center border-none bg-transparent"
+                          title={activeTab?.maximizedPaneId === paneId ? "Restore split layout" : "Maximize console"}
+                        >
+                          {activeTab?.maximizedPaneId === paneId ? (
+                            <Minimize2 size={10} />
+                          ) : (
+                            <Maximize2 size={10} />
+                          )}
+                        </button>
+                      )}
+
+                      {/* Close button (if more than 1 pane) */}
+                      {numPanes > 1 && (
+                        <button
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleClosePane(paneId);
+                          }}
+                          className="p-1 hover:bg-red-950/40 text-slate-500 hover:text-red-450 rounded cursor-pointer transition-colors flex items-center justify-center border-none bg-transparent"
+                          title="Close pane"
+                        >
+                          <X size={10} />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="flex-1 min-h-0 relative">
+                    <div
+                      ref={(el) => bindTerminalEl(paneId, el)}
+                      className="w-full h-full p-2 bg-[#050b14]"
+                    />
+
+                    {/* Move drop target indicator overlay */}
+                    {dragOverPaneId === paneId && draggingPaneId !== paneId && (
+                      <div className="absolute inset-0 bg-[#001017]/90 z-40 flex flex-col items-center justify-center gap-2.5 border-2 border-dashed border-[#00b857] animate-fade-in backdrop-blur-[2px] select-none pointer-events-none">
+                        <div className="p-3 bg-[#00b857]/10 rounded-full text-[#00b857] animate-pulse border border-[#00b857]/20 shadow-[0_0_15px_rgba(0,184,87,0.15)]">
+                          <Move size={20} />
+                        </div>
+                        <span className="text-[10px] font-bold uppercase tracking-widest text-[#00b857] font-sans">
+                          Move Console Here
+                        </span>
+                      </div>
+                    )}
+
+                    {/* Floating find bar overlay */}
+                    {showSearch[paneId] && (
+                      <div
+                        className="absolute top-3 right-3 z-30 bg-[#001721]/95 border border-[#113243] rounded-md p-1.5 shadow-2xl flex items-center gap-1.5 animate-scale-in select-none text-[10px] backdrop-blur-md"
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        <input
+                          type="text"
+                          placeholder="Find..."
+                          value={searchQuery[paneId] || ''}
+                          onChange={(e) => handleSearchChange(paneId, e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') {
+                              if (e.shiftKey) {
+                                handleSearchPrev(paneId);
+                              } else {
+                                handleSearchNext(paneId);
+                              }
+                            } else if (e.key === 'Escape') {
+                              toggleSearch(paneId, false);
+                            }
+                          }}
+                          autoFocus
+                          className="bg-[#001017] border border-slate-800 text-white px-2 py-1 rounded focus:outline-none focus:border-[#00b857] text-[10px] w-28 font-sans"
+                        />
+                        <button
+                          onClick={() => handleSearchPrev(paneId)}
+                          className="p-1 hover:bg-slate-850 text-slate-400 hover:text-white rounded border-none bg-transparent cursor-pointer font-bold"
+                          title="Find Previous (Shift+Enter)"
+                        >
+                          ▲
+                        </button>
+                        <button
+                          onClick={() => handleSearchNext(paneId)}
+                          className="p-1 hover:bg-slate-850 text-slate-400 hover:text-white rounded border-none bg-transparent cursor-pointer font-bold"
+                          title="Find Next (Enter)"
+                        >
+                          ▼
+                        </button>
+                        <button
+                          onClick={() => toggleSearch(paneId, false)}
+                          className="p-1 hover:bg-slate-850 text-slate-450 hover:text-red-400 rounded border-none bg-transparent cursor-pointer"
+                          title="Close Find (Escape)"
+                        >
+                          <X size={10} />
+                        </button>
+                      </div>
+                    )}
+                  </div>
                 </div>
               );
             };
@@ -1798,16 +2390,260 @@ export function SshTerminalPanel() {
               return <div className="w-full h-full text-slate-400 flex items-center justify-center">No terminal active</div>;
             }
 
-            if (hasSplit) {
+            // If a pane is currently maximized, bypass the splits grid and render it full screen!
+            if (activeTab?.maximizedPaneId && activePanes.includes(activeTab.maximizedPaneId)) {
+              return renderPane(activeTab.maximizedPaneId, activePanes.indexOf(activeTab.maximizedPaneId));
+            }
+
+            if (numPanes === 1) {
+              return renderPane(activePanes[0], 0);
+            }
+
+            const layout = activeTab?.layout || 'single';
+
+            if (numPanes === 2) {
+              const defaultSize = layout === 'split-v' ? 300 : 50;
               return (
-                <div className={`w-full h-full flex gap-3 ${isSplitV ? 'flex-col' : 'flex-row'}`}>
-                  {renderPane(activeTabId, false)}
-                  {renderPane(`${activeTabId}-secondary`, true)}
-                </div>
+                <SplitPane
+                  direction={layout === 'split-v' ? 'vertical' : 'horizontal'}
+                  initialSize={activeTab?.splitSizes?.[0] ?? defaultSize}
+                  onChange={(size) => handleSplitSizeChange(0, size)}
+                >
+                  {renderPane(activePanes[0], 0)}
+                  {renderPane(activePanes[1], 1)}
+                </SplitPane>
               );
             }
 
-            return renderPane(activeTabId, false);
+            if (numPanes === 3) {
+              if (layout === 'split-h') {
+                return (
+                  <SplitPane
+                    direction="horizontal"
+                    initialSize={activeTab?.splitSizes?.[0] ?? 33}
+                    onChange={(size) => handleSplitSizeChange(0, size)}
+                  >
+                    {renderPane(activePanes[0], 0)}
+                    <SplitPane
+                      direction="horizontal"
+                      initialSize={activeTab?.splitSizes?.[1] ?? 50}
+                      onChange={(size) => handleSplitSizeChange(1, size)}
+                    >
+                      {renderPane(activePanes[1], 1)}
+                      {renderPane(activePanes[2], 2)}
+                    </SplitPane>
+                  </SplitPane>
+                );
+              } else if (layout === 'split-v') {
+                return (
+                  <SplitPane
+                    direction="vertical"
+                    initialSize={activeTab?.splitSizes?.[0] ?? 200}
+                    onChange={(size) => handleSplitSizeChange(0, size)}
+                  >
+                    {renderPane(activePanes[0], 0)}
+                    <SplitPane
+                      direction="vertical"
+                      initialSize={activeTab?.splitSizes?.[1] ?? 200}
+                      onChange={(size) => handleSplitSizeChange(1, size)}
+                    >
+                      {renderPane(activePanes[1], 1)}
+                      {renderPane(activePanes[2], 2)}
+                    </SplitPane>
+                  </SplitPane>
+                );
+              } else if (layout === 'grid-h') {
+                return (
+                  <SplitPane
+                    direction="horizontal"
+                    initialSize={activeTab?.splitSizes?.[0] ?? 50}
+                    onChange={(size) => handleSplitSizeChange(0, size)}
+                  >
+                    {renderPane(activePanes[0], 0)}
+                    <SplitPane
+                      direction="vertical"
+                      initialSize={activeTab?.splitSizes?.[1] ?? 250}
+                      onChange={(size) => handleSplitSizeChange(1, size)}
+                    >
+                      {renderPane(activePanes[1], 1)}
+                      {renderPane(activePanes[2], 2)}
+                    </SplitPane>
+                  </SplitPane>
+                );
+              } else {
+                return (
+                  <SplitPane
+                    direction="vertical"
+                    initialSize={activeTab?.splitSizes?.[0] ?? 250}
+                    onChange={(size) => handleSplitSizeChange(0, size)}
+                  >
+                    {renderPane(activePanes[0], 0)}
+                    <SplitPane
+                      direction="horizontal"
+                      initialSize={activeTab?.splitSizes?.[1] ?? 50}
+                      onChange={(size) => handleSplitSizeChange(1, size)}
+                    >
+                      {renderPane(activePanes[1], 1)}
+                      {renderPane(activePanes[2], 2)}
+                    </SplitPane>
+                  </SplitPane>
+                );
+              }
+            }
+
+            if (numPanes === 4) {
+              if (layout === 'split-h') {
+                return (
+                  <SplitPane
+                    direction="horizontal"
+                    initialSize={activeTab?.splitSizes?.[0] ?? 25}
+                    onChange={(size) => handleSplitSizeChange(0, size)}
+                  >
+                    {renderPane(activePanes[0], 0)}
+                    <SplitPane
+                      direction="horizontal"
+                      initialSize={activeTab?.splitSizes?.[1] ?? 33}
+                      onChange={(size) => handleSplitSizeChange(1, size)}
+                    >
+                      {renderPane(activePanes[1], 1)}
+                      <SplitPane
+                        direction="horizontal"
+                        initialSize={activeTab?.splitSizes?.[2] ?? 50}
+                        onChange={(size) => handleSplitSizeChange(2, size)}
+                      >
+                        {renderPane(activePanes[2], 2)}
+                        {renderPane(activePanes[3], 3)}
+                      </SplitPane>
+                    </SplitPane>
+                  </SplitPane>
+                );
+              } else if (layout === 'split-v') {
+                return (
+                  <SplitPane
+                    direction="vertical"
+                    initialSize={activeTab?.splitSizes?.[0] ?? 150}
+                    onChange={(size) => handleSplitSizeChange(0, size)}
+                  >
+                    {renderPane(activePanes[0], 0)}
+                    <SplitPane
+                      direction="vertical"
+                      initialSize={activeTab?.splitSizes?.[1] ?? 150}
+                      onChange={(size) => handleSplitSizeChange(1, size)}
+                    >
+                      {renderPane(activePanes[1], 1)}
+                      <SplitPane
+                        direction="vertical"
+                        initialSize={activeTab?.splitSizes?.[2] ?? 150}
+                        onChange={(size) => handleSplitSizeChange(2, size)}
+                      >
+                        {renderPane(activePanes[2], 2)}
+                        {renderPane(activePanes[3], 3)}
+                      </SplitPane>
+                    </SplitPane>
+                  </SplitPane>
+                );
+              } else if (layout === 'grid-h') {
+                return (
+                  <SplitPane
+                    direction="horizontal"
+                    initialSize={activeTab?.splitSizes?.[0] ?? 50}
+                    onChange={(size) => handleSplitSizeChange(0, size)}
+                  >
+                    <SplitPane
+                      direction="vertical"
+                      initialSize={activeTab?.splitSizes?.[1] ?? 250}
+                      onChange={(size) => handleSplitSizeChange(1, size)}
+                    >
+                      {renderPane(activePanes[0], 0)}
+                      {renderPane(activePanes[1], 1)}
+                    </SplitPane>
+                    <SplitPane
+                      direction="vertical"
+                      initialSize={activeTab?.splitSizes?.[2] ?? 250}
+                      onChange={(size) => handleSplitSizeChange(2, size)}
+                    >
+                      {renderPane(activePanes[2], 2)}
+                      {renderPane(activePanes[3], 3)}
+                    </SplitPane>
+                  </SplitPane>
+                );
+              } else if (layout === 'rows-3-1') {
+                return (
+                  <SplitPane
+                    direction="vertical"
+                    initialSize={activeTab?.splitSizes?.[0] ?? 250}
+                    onChange={(size) => handleSplitSizeChange(0, size)}
+                  >
+                    <SplitPane
+                      direction="horizontal"
+                      initialSize={activeTab?.splitSizes?.[1] ?? 33}
+                      onChange={(size) => handleSplitSizeChange(1, size)}
+                    >
+                      {renderPane(activePanes[0], 0)}
+                      <SplitPane
+                        direction="horizontal"
+                        initialSize={activeTab?.splitSizes?.[2] ?? 50}
+                        onChange={(size) => handleSplitSizeChange(2, size)}
+                      >
+                        {renderPane(activePanes[1], 1)}
+                        {renderPane(activePanes[2], 2)}
+                      </SplitPane>
+                    </SplitPane>
+                    {renderPane(activePanes[3], 3)}
+                  </SplitPane>
+                );
+              } else if (layout === 'rows-1-3') {
+                return (
+                  <SplitPane
+                    direction="vertical"
+                    initialSize={activeTab?.splitSizes?.[0] ?? 200}
+                    onChange={(size) => handleSplitSizeChange(0, size)}
+                  >
+                    {renderPane(activePanes[0], 0)}
+                    <SplitPane
+                      direction="horizontal"
+                      initialSize={activeTab?.splitSizes?.[1] ?? 33}
+                      onChange={(size) => handleSplitSizeChange(1, size)}
+                    >
+                      {renderPane(activePanes[1], 1)}
+                      <SplitPane
+                        direction="horizontal"
+                        initialSize={activeTab?.splitSizes?.[2] ?? 50}
+                        onChange={(size) => handleSplitSizeChange(2, size)}
+                      >
+                        {renderPane(activePanes[2], 2)}
+                        {renderPane(activePanes[3], 3)}
+                      </SplitPane>
+                    </SplitPane>
+                  </SplitPane>
+                );
+              } else {
+                return (
+                  <SplitPane
+                    direction="vertical"
+                    initialSize={activeTab?.splitSizes?.[0] ?? 250}
+                    onChange={(size) => handleSplitSizeChange(0, size)}
+                  >
+                    <SplitPane
+                      direction="horizontal"
+                      initialSize={activeTab?.splitSizes?.[1] ?? 50}
+                      onChange={(size) => handleSplitSizeChange(1, size)}
+                    >
+                      {renderPane(activePanes[0], 0)}
+                      {renderPane(activePanes[1], 1)}
+                    </SplitPane>
+                    <SplitPane
+                      direction="horizontal"
+                      initialSize={activeTab?.splitSizes?.[2] ?? 50}
+                      onChange={(size) => handleSplitSizeChange(2, size)}
+                    >
+                      {renderPane(activePanes[2], 2)}
+                      {renderPane(activePanes[3], 3)}
+                    </SplitPane>
+                  </SplitPane>
+                );
+              }
+            }
           })()}
 
           {/* Autocomplete suggestions overlay */}
@@ -1871,7 +2707,7 @@ export function SshTerminalPanel() {
         {showMacroPanel && (
           <div 
             style={{ width: sidebarWidth }}
-            className="border-l border-slate-800/80 bg-[#00121a] flex flex-col h-full shrink-0 select-none animate-slide-in"
+            className="border-l border-slate-800/80 bg-[#00121a] flex flex-col h-full shrink-0 select-none"
           >
             {/* Tab Selector Headers */}
             <div className="flex border-b border-slate-800/80">
