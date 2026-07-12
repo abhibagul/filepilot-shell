@@ -2779,7 +2779,7 @@ const CursorAiAssistantComponent = ({ paneId, isWindowsLocal, onClose }: { paneI
             <div className="relative flex items-center bg-[#02050b]/90 border border-brand-700/40 rounded-xl p-1 px-2.5 focus-within:border-brand-500/50 focus-within:shadow-[0_0_15px_rgba(0,184,87,0.15)] transition-all duration-300">
                 <input
                     type="text"
-                    placeholder="Ask Autopilot at cursor..."
+                    placeholder="Ask FilePilots Autopilot..."
                     value={promptText}
                     onChange={(e) => setPromptText(e.target.value)}
                     onKeyDown={(e) => {
@@ -9211,7 +9211,7 @@ className = {`w-full h-full p-2 bg-[#050b14] ${commentsMode ? 'cursor-crosshair'
                 <div className="flex items-center gap-1.5">
                     <Sparkles size={11} className="text-[#00b857] animate-pulse" />
                     <span className="font-bold bg-gradient-to-r from-emerald-400 via-teal-300 to-emerald-500 bg-clip-text text-transparent uppercase text-[9.5px] tracking-widest font-mono">
-                        FilePilot Shell Copilot
+                        FilePilots Autopilot
                     </span>
                 </div>
                 <button
@@ -9301,7 +9301,7 @@ className = {`w-full h-full p-2 bg-[#050b14] ${commentsMode ? 'cursor-crosshair'
                         }));
                     }}
                     className="w-5 h-5 rounded-md bg-[#02050b]/95 hover:bg-brand-600 text-brand-400 hover:text-white flex items-center justify-center border border-brand-500/40 hover:border-brand-400/80 shadow-[0_0_12px_rgba(0,184,87,0.2)] hover:shadow-[0_0_18px_rgba(0,184,87,0.5)] cursor-pointer transition-all duration-300 hover:scale-110 active:scale-95 ease-out shrink-0"
-                    title="Ask AI Copilot at cursor"
+                    title="Ask FilePilots Autopilot at cursor"
                 >
                     <Sparkles size={10} className="animate-pulse" />
                 </button>
@@ -9320,7 +9320,7 @@ className = {`w-full h-full p-2 bg-[#050b14] ${commentsMode ? 'cursor-crosshair'
                                         <div className="w-2 h-2 rounded-full bg-brand-500" />
                                     </div>
                                     <span className="font-extrabold bg-gradient-to-r from-brand-400 via-emerald-400 to-brand-600 bg-clip-text text-transparent uppercase text-[10px] tracking-widest font-mono">
-                                        FilePilot Shell Copilot
+                                        FilePilots Autopilot
                                     </span>
                                 </div>
                                 <button
