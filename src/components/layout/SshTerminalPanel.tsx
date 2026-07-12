@@ -7420,16 +7420,18 @@ const handleToggleMaximizePane = (paneId: string) => {
 
                 const session = terminalsRef.current[targetPaneId];
                 const hasSelection = session && session.term.hasSelection();
+                let textToPaste: string | undefined = undefined;
 
                 if (hasSelection) {
                     // Copy selection to clipboard
                     const selectedText = session.term.getSelection();
                     await navigator.clipboard.writeText(selectedText);
                     session.term.clearSelection();
-                } else {
-                    // Paste clipboard content through the safety shield check
-                    handlePasteAttempt(targetPaneId);
+                    textToPaste = selectedText;
                 }
+
+                // Immediately execute paste (either the selected text or current clipboard text)
+                handlePasteAttempt(targetPaneId, textToPaste);
             } catch (err) {
                 console.error('Failed to handle right click copy/paste:', err);
             }
