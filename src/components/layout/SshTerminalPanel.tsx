@@ -6385,7 +6385,7 @@ const handleToggleMaximizePane = (paneId: string) => {
             const activeTermSettings = useTerminalSettingsStore.getState().settings;
 
             if (term.hasSelection()) {
-                if (activeTermSettings.copyOnSelect) {
+                if (activeTermSettings.copyOnSelect !== false) {
                     const selectedText = term.getSelection();
                     navigator.clipboard.writeText(selectedText).catch(() => { });
                 }
@@ -7366,7 +7366,7 @@ const handleToggleMaximizePane = (paneId: string) => {
             if (!clickedInsideTerminal) return; // Only capture right clicks inside terminal viewports
 
             const activeTermSettings = useTerminalSettingsStore.getState().settings;
-            if (!activeTermSettings.classicRightClickPaste) return; // Open browser context menu
+            if (activeTermSettings.classicRightClickPaste === false) return; // Open browser context menu
 
             e.preventDefault();
             try {
