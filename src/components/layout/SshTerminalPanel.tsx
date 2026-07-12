@@ -1851,9 +1851,9 @@ const PaneAiAssistantComponent = ({
     };
 
     return (
-        <div className="flex flex-col gap-2.5 h-full" >
+        <div className="flex flex-col gap-3 h-full" >
             {/* Search Box / Chat Bar */}
-            <div className="relative flex items-center bg-[#000e14] border border-[#113243]/80 rounded-lg p-1 px-2 focus-within:border-[#00b857] focus-within:ring-1 focus-within:ring-[#00b857]/30 transition-all">
+            <div className="relative flex items-center bg-[#020617]/90 border border-slate-800/80 rounded-xl p-1 px-2.5 focus-within:border-emerald-500/50 focus-within:shadow-[0_0_15px_rgba(16,185,129,0.12)] transition-all duration-300">
                 <input
                     type="text"
                     placeholder="Ask AI Copilot..."
@@ -1873,24 +1873,24 @@ const PaneAiAssistantComponent = ({
                             alert('Copied suggestion to clipboard!');
                         }
                     }}
-                    className="flex-1 bg-transparent text-slate-100 text-[11px] focus:outline-none font-semibold pr-8"
+                    className="flex-1 bg-transparent text-slate-100 text-xs focus:outline-none font-medium pr-8"
                 />
                 <button
                     onClick={() => handleGenerate()}
                     disabled={loading}
-                    className="absolute right-1 px-2 py-1 rounded bg-[#00b857] hover:bg-[#00a34c] text-white border-none cursor-pointer flex items-center justify-center disabled:opacity-50 transition-colors shrink-0"
+                    className="absolute right-1 px-2.5 py-1 rounded-lg bg-gradient-to-br from-emerald-500 to-teal-600 hover:from-emerald-400 hover:to-teal-500 text-white border-none cursor-pointer flex items-center justify-center disabled:opacity-50 transition-all hover:scale-105 active:scale-95 shrink-0 shadow-md shadow-emerald-500/10"
                 >
                     {loading ? <Loader2 size={11} className="animate-spin" /> : <Send size={11} />}
                 </button>
             </div>
 
             <div className="flex items-center gap-1.5 px-0.5 select-none justify-between">
-                <label className="flex items-center gap-1.5 cursor-pointer group">
+                <label className="flex items-center gap-2 cursor-pointer group">
                     <input
                         type="checkbox"
                         checked={includeHistory}
                         onChange={(e) => setIncludeHistory(e.target.checked)}
-                        className="rounded border-slate-800 text-[#00b857] focus:ring-[#00b857]/30 bg-[#001017] h-3.5 w-3.5 cursor-pointer"
+                        className="rounded border-slate-800 text-emerald-500 focus:ring-emerald-500/30 bg-slate-950 h-3.5 w-3.5 cursor-pointer accent-emerald-500"
                     />
                     <span className="text-[8.5px] font-bold text-slate-500 group-hover:text-slate-400 uppercase tracking-widest transition-colors">
                         Include History (50 lines)
@@ -1908,7 +1908,7 @@ const PaneAiAssistantComponent = ({
                     <span className="text-[8px] font-extrabold text-slate-500 uppercase tracking-wider block mb-1">
                         Quick Operations:
                     </span>
-                    <div className="flex flex-col gap-1.5">
+                    <div className="flex flex-col gap-2">
                         {[
                             { label: 'Show system resources', query: 'show cpu and memory load' },
                             { label: 'Find large files (>100MB)', query: 'find files larger than 100MB' },
@@ -1921,9 +1921,9 @@ const PaneAiAssistantComponent = ({
                                     setPromptText(chip.query);
                                     handleGenerate(chip.query);
                                 }}
-                                className="w-full text-left px-2.5 py-1.5 bg-[#001017] hover:bg-[#001c29] border border-[#113243]/50 hover:border-[#00b857]/30 rounded-lg text-[9.5px] text-slate-400 hover:text-[#00b857] transition-all flex items-center gap-1.5 cursor-pointer font-medium"
+                                className="w-full text-left px-3 py-2 bg-slate-900/30 hover:bg-slate-900/60 border border-slate-800/80 hover:border-emerald-500/40 rounded-xl text-[10px] text-slate-355 hover:text-emerald-400 transition-all flex items-center gap-2 cursor-pointer font-medium hover:translate-x-0.5 transform"
                             >
-                                <Send size={8} className="text-[#00b857]/50" />
+                                <Send size={9} className="text-emerald-500/50" />
                                 <span>{chip.label}</span>
                             </button>
                         ))}
@@ -1933,20 +1933,20 @@ const PaneAiAssistantComponent = ({
 
             {/* Suggested Output layout */}
             {rawSuggestedCmd && (
-                <div className="space-y-2.5 mt-1 animate-fade-in text-left">
+                <div className="space-y-3 mt-1 animate-fade-in text-left">
                     {/* Conversation Bubble: User query */}
                     <div className="flex gap-1.5 justify-end">
-                        <div className="bg-[#002233] border border-[#113243]/80 rounded-2xl rounded-tr-none px-3 py-1.5 text-[10px] text-slate-200 font-medium max-w-[85%] select-text">
+                        <div className="bg-slate-900/80 border border-slate-800/60 rounded-2xl rounded-tr-none px-3 py-1.5 text-[10.5px] text-slate-350 font-medium max-w-[85%] select-text">
                             {promptText}
                         </div>
                     </div>
 
                     {/* Conversation Bubble: Copilot recommendation */}
-                    <div className="bg-[#00121d] border border-[#00b857]/20 rounded-xl p-3 shadow-[0_0_15px_rgba(0,184,87,0.06)] space-y-2.5">
+                    <div className="bg-slate-950/40 border border-emerald-500/10 rounded-2xl p-3.5 shadow-[0_0_25px_rgba(0,184,87,0.02)] space-y-3">
                         {/* Card Header */}
-                        <div className="flex items-center gap-1.5 border-b border-[#113243]/50 pb-1.5">
-                            <Sparkles size={11} className="text-[#00b857]" />
-                            <span className="text-[9px] font-extrabold uppercase tracking-wider text-slate-300">
+                        <div className="flex items-center gap-1.5 border-b border-slate-900 pb-2">
+                            <Sparkles size={11} className="text-emerald-400 animate-pulse" />
+                            <span className="text-[9px] font-bold uppercase tracking-widest text-slate-400">
                                 Copilot Suggestion
                             </span>
                         </div>
@@ -1958,17 +1958,17 @@ const PaneAiAssistantComponent = ({
                                     <Brain size={10} className="text-purple-400" />
                                     <span>Reasoning Chain</span>
                                 </div>
-                                <p className="text-slate-400 font-mono text-[8px] leading-normal whitespace-pre-wrap pl-1.5 border-l border-purple-500/35">
+                                <p className="text-slate-400 font-mono text-[8px] leading-normal whitespace-pre-wrap pl-2 border-l-2 border-purple-500/35">
                                     {reasoning}
                                 </p>
                             </div>
                         )}
 
                         {/* Glowing Code Block Styled Like a Tabbed Terminal */}
-                        <div className="rounded-lg overflow-hidden border border-[#113243] bg-[#00080d] select-all">
-                            <div className="flex items-center justify-between bg-[#001017] px-2.5 py-1 border-b border-[#113243]">
+                        <div className="rounded-xl overflow-hidden border border-slate-800 bg-[#020617] select-all">
+                            <div className="flex items-center justify-between bg-slate-950 px-3 py-1.5 border-b border-slate-900">
                                 <div className="flex items-center gap-1.5 text-[8.5px] font-bold font-mono text-slate-400">
-                                    <FileCode size={9} className="text-[#00b857]" />
+                                    <FileCode size={10} className="text-emerald-400" />
                                     <span>{isWindowsLocal ? 'POWERSHELL' : 'BASH'}</span>
                                 </div>
                                 <button
@@ -1977,24 +1977,24 @@ const PaneAiAssistantComponent = ({
                                         alert('Copied suggestion to clipboard!');
                                     }}
                                     title="Copy code"
-                                    className="p-1 hover:bg-[#113243]/60 rounded text-slate-400 hover:text-slate-200 transition-colors border-none bg-transparent cursor-pointer inline-flex items-center justify-center"
+                                    className="p-1 hover:bg-slate-900 rounded-md text-slate-400 hover:text-slate-200 transition-colors border-none bg-transparent cursor-pointer inline-flex items-center justify-center"
                                 >
                                     <Copy size={10} />
                                 </button>
                             </div>
-                            <pre className="p-2.5 font-mono text-[#00b857] text-[10px] whitespace-pre-wrap max-h-24 overflow-y-auto leading-normal text-left">
+                            <pre className="p-3 font-mono text-emerald-400 text-[10.5px] bg-[#020617] whitespace-pre-wrap max-h-24 overflow-y-auto leading-relaxed text-left scrollbar-thin scrollbar-thumb-slate-800 scrollbar-track-transparent">
                                 {finalCmd}
                             </pre>
                         </div>
 
                         {/* Dynamic Parameters Input Form */}
                         {placeholders.length > 0 && (
-                            <div className="bg-[#000e14] border border-[#113243] p-2 rounded-lg flex flex-col gap-1.5 text-[9px]">
+                            <div className="bg-slate-950 border border-slate-900 p-2.5 rounded-xl flex flex-col gap-2 text-[9px]">
                                 <div className="text-[7.5px] text-slate-400 font-extrabold uppercase select-none tracking-wider">
                                     Parameters Setup:
                                 </div>
                                 {placeholders.map(p => (
-                                    <div key={p} className="flex items-center gap-1.5">
+                                    <div key={p} className="flex items-center gap-2">
                                         <span className="text-slate-400 font-semibold font-mono lowercase">
                                             {p.replace(/_/g, ' ')}:
                                         </span>
@@ -2002,7 +2002,7 @@ const PaneAiAssistantComponent = ({
                                             type="text"
                                             value={placeholderValues[p] || ''}
                                             onChange={(e) => setPlaceholderValues(prev => ({ ...prev, [p]: e.target.value }))}
-                                            className="flex-1 bg-[#000609] border border-[#113243] text-slate-200 px-1.5 py-0.5 rounded text-[9px] focus:outline-none focus:border-[#00b857] font-semibold"
+                                            className="flex-1 bg-slate-900/50 border border-slate-800 text-slate-200 px-2 py-1 rounded-lg text-[9px] focus:outline-none focus:border-emerald-500/50 font-medium"
                                         />
                                     </div>
                                 ))}
@@ -2011,13 +2011,13 @@ const PaneAiAssistantComponent = ({
 
                         {/* Parameter Breakdown */}
                         {suggestedParams.length > 0 && (
-                            <div className="bg-[#000c14] border border-[#113243]/50 p-2 rounded-lg flex flex-col gap-1 text-[8.5px]">
-                                <div className="text-[7.5px] text-[#00b857] font-extrabold uppercase select-none tracking-wider mb-0.5">
+                            <div className="bg-slate-950 border border-slate-900 p-2.5 rounded-xl flex flex-col gap-1.5 text-[8.5px]">
+                                <div className="text-[7.5px] text-emerald-400 font-extrabold uppercase select-none tracking-wider mb-0.5">
                                     Parameter Breakdown
                                 </div>
                                 {suggestedParams.map((param, idx) => (
                                     <div key={idx} className="flex gap-1.5 items-start leading-normal">
-                                        <span className="text-[#00b857] font-bold font-mono shrink-0">
+                                        <span className="text-emerald-400 font-bold font-mono shrink-0">
                                             {param.placeholder}:
                                         </span>
                                         <span className="text-slate-300 font-medium">
@@ -2030,30 +2030,30 @@ const PaneAiAssistantComponent = ({
 
                         {/* Example Output */}
                         {suggestedOutput && (
-                            <div className="bg-[#000c14] border border-[#113243]/50 p-2 rounded-lg flex flex-col gap-1 text-[8.5px] font-mono">
-                                <div className="text-[7.5px] text-[#00b857] font-extrabold uppercase select-none tracking-wider mb-0.5">
+                            <div className="bg-slate-950 border border-slate-900 p-2.5 rounded-xl flex flex-col gap-1.5 text-[8.5px] font-mono">
+                                <div className="text-[7.5px] text-emerald-400 font-extrabold uppercase select-none tracking-wider mb-0.5">
                                     Example Output
                                 </div>
-                                <pre className="text-slate-400 text-[8.5px] whitespace-pre overflow-x-auto max-h-24 leading-snug bg-black/40 p-1.5 rounded border border-emerald-950/20">
+                                <pre className="text-slate-400 text-[8.5px] whitespace-pre overflow-x-auto max-h-24 leading-snug bg-slate-900/20 p-2 rounded border border-emerald-950/20">
                                     {suggestedOutput}
                                 </pre>
                             </div>
                         )}
 
                         {/* Action Buttons */}
-                        <div className="flex gap-1.5 justify-end pt-1">
+                        <div className="flex gap-2 justify-end pt-1">
                             <button
                                 onClick={() => handleAction(false)}
-                                className="px-2.5 py-1 rounded bg-[#00b857]/15 hover:bg-[#00b857]/25 text-[#00b857] border border-[#00b857]/30 cursor-pointer text-[9px] uppercase font-bold flex items-center gap-1 transition-all"
+                                className="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-slate-300 border border-slate-800/80 cursor-pointer text-[9.5px] uppercase font-bold flex items-center gap-1.5 transition-all hover:scale-[1.02] active:scale-[0.98]"
                             >
-                                <FileCode size={9} />
+                                <FileCode size={10} />
                                 <span>Paste</span>
                             </button>
                             <button
                                 onClick={() => handleAction(true)}
-                                className="px-2.5 py-1 rounded bg-[#00b857] hover:bg-[#00a34c] text-white border-none cursor-pointer text-[9px] uppercase font-bold flex items-center gap-1 transition-all"
+                                className="px-3.5 py-1.5 rounded-lg bg-gradient-to-r from-emerald-500 to-teal-600 hover:from-emerald-400 hover:to-teal-500 text-white border-none cursor-pointer text-[9.5px] uppercase font-bold flex items-center gap-1.5 transition-all shadow-md shadow-emerald-500/10 hover:scale-[1.02] active:scale-[0.98]"
                             >
-                                <Play size={9} />
+                                <Play size={10} />
                                 <span>Run</span>
                             </button>
                         </div>
@@ -2113,13 +2113,13 @@ const AiThinkingSimulator = ({ prompt }: { prompt: string }) => {
     }, [prompt]);
 
     return (
-        <div className="p-3.5 rounded-lg bg-[#000508]/85 border border-[#00b857]/30 text-left font-mono text-[9.5px] text-[#00b857] select-none leading-relaxed shadow-[0_0_15px_rgba(0,184,87,0.1)] transition-all">
-            <div className="flex items-center justify-between border-b border-[#00b857]/20 pb-2 mb-2">
-                <div className="flex items-center gap-2 text-slate-300 font-sans font-bold">
-                    <Loader2 size={12} className="animate-spin text-[#00b857]" />
+        <div className="p-4 rounded-xl bg-slate-950/70 backdrop-blur-md border border-emerald-500/20 text-left font-mono text-[9.5px] text-emerald-450 select-none leading-relaxed shadow-[0_0_20px_rgba(16,185,129,0.06)] transition-all animate-fade-in">
+            <div className="flex items-center justify-between border-b border-slate-900 pb-2 mb-2">
+                <div className="flex items-center gap-2 text-slate-350 font-sans font-bold">
+                    <Loader2 size={12} className="animate-spin text-emerald-400" />
                     <span>AI Copilot Active{dots}</span>
                 </div>
-                <span className="text-[7.5px] bg-[#00b857]/10 text-[#00b857] px-1.5 py-0.5 rounded font-extrabold uppercase animate-pulse">
+                <span className="text-[7.5px] bg-emerald-500/10 text-emerald-400 px-1.5 py-0.5 rounded font-extrabold uppercase animate-pulse border border-emerald-500/10">
                     Analyzing
                 </span>
             </div>
@@ -2135,18 +2135,18 @@ const AiThinkingSimulator = ({ prompt }: { prompt: string }) => {
                     else if (line.icon === 'shield') IconComponent = <Shield size={10} className="text-blue-400 shrink-0 inline-block mr-1.5" />;
 
                     return (
-                        <p key={idx} className={line.cmd ? 'text-slate-400 font-bold' : 'text-[#00b857]/90 flex items-center'} style={{ minHeight: '14px' }}>
+                        <p key={idx} className={line.cmd ? 'text-slate-400 font-bold' : 'text-emerald-450 flex items-center'} style={{ minHeight: '14px' }}>
                             {IconComponent}
                             <span>{line.text}</span>
                         </p>
                     );
                 })}
-                <span className="inline-block w-1.5 h-3 bg-[#00b857] animate-pulse ml-0.5" />
+                <span className="inline-block w-1.5 h-3 bg-emerald-400 animate-pulse ml-0.5" />
             </div>
 
             {/* Glowing progress line */}
-            <div className="w-full bg-[#00b857]/10 h-[2px] rounded-full mt-3 overflow-hidden relative">
-                <div className="bg-gradient-to-r from-[#00b857]/10 via-[#00b857] to-[#00b857]/10 h-full rounded-full w-1/3 animate-loading-bar absolute left-0 top-0" />
+            <div className="w-full bg-emerald-500/10 h-[2px] rounded-full mt-3 overflow-hidden relative">
+                <div className="bg-gradient-to-r from-emerald-500/10 via-emerald-400 to-emerald-500/10 h-full rounded-full w-1/3 animate-loading-bar absolute left-0 top-0" />
             </div>
         </div>
     );
@@ -2320,9 +2320,9 @@ const CursorAiAssistantComponent = ({ paneId, isWindowsLocal, onClose }: { paneI
     };
 
     return (
-        <div className="flex flex-col gap-2.5" >
+        <div className="flex flex-col gap-3" >
             {/* Search Box / Chat Bar */}
-            <div className="relative flex items-center bg-[#000e14] border border-[#113243]/80 rounded-lg p-1 px-2 focus-within:border-[#00b857] focus-within:ring-1 focus-within:ring-[#00b857]/30 transition-all">
+            <div className="relative flex items-center bg-[#020617]/90 border border-slate-800/80 rounded-xl p-1 px-2.5 focus-within:border-emerald-500/50 focus-within:shadow-[0_0_15px_rgba(16,185,129,0.12)] transition-all duration-300">
                 <input
                     type="text"
                     placeholder="Ask AI Copilot at cursor..."
@@ -2333,20 +2333,20 @@ const CursorAiAssistantComponent = ({ paneId, isWindowsLocal, onClose }: { paneI
                             handleGenerate();
                         }
                     }}
-                    className="flex-1 bg-transparent text-slate-100 text-[10px] focus:outline-none font-semibold pr-8"
+                    className="flex-1 bg-transparent text-slate-100 text-xs focus:outline-none font-medium pr-8"
                 />
                 <button
                     onClick={() => handleGenerate()}
                     disabled={loading}
-                    className="absolute right-1 px-2 py-0.5 rounded bg-[#00b857] hover:bg-[#00a34c] text-white border-none cursor-pointer flex items-center justify-center disabled:opacity-50 transition-colors shrink-0"
+                    className="absolute right-1 px-2.5 py-1 rounded-lg bg-gradient-to-br from-emerald-500 to-teal-600 hover:from-emerald-400 hover:to-teal-500 text-white border-none cursor-pointer flex items-center justify-center disabled:opacity-50 transition-all hover:scale-105 active:scale-95 shrink-0 shadow-md shadow-emerald-500/10"
                 >
-                    {loading ? <Loader2 size={9} className="animate-spin" /> : <Send size={9} />}
+                    {loading ? <Loader2 size={11} className="animate-spin" /> : <Send size={11} />}
                 </button>
             </div>
 
             {/* Suggestions Chips (only when not loading and no command is generated yet) */}
             {!loading && !rawSuggestedCmd && (
-                <div className="flex flex-wrap gap-1 mt-0.5 justify-start select-none">
+                <div className="flex flex-wrap gap-1.5 mt-0.5 justify-start select-none">
                     {[
                         { label: 'list files', query: 'ls -la' },
                         { label: 'check status', query: 'git status' },
@@ -2359,7 +2359,7 @@ const CursorAiAssistantComponent = ({ paneId, isWindowsLocal, onClose }: { paneI
                                 setPromptText(chip.query);
                                 handleGenerate(chip.query);
                             }}
-                            className="px-2 py-0.5 bg-[#001017] hover:bg-[#001c29] border border-[#113243]/50 hover:border-[#00b857]/30 rounded text-[8px] text-slate-400 hover:text-[#00b857] transition-all cursor-pointer font-medium"
+                            className="px-2.5 py-1 bg-slate-900/35 hover:bg-slate-900/70 border border-slate-800/80 hover:border-emerald-500/40 rounded-lg text-[9px] text-slate-400 hover:text-emerald-455 transition-all cursor-pointer font-medium"
                         >
                             {chip.label}
                         </button>
@@ -2372,15 +2372,15 @@ const CursorAiAssistantComponent = ({ paneId, isWindowsLocal, onClose }: { paneI
             )}
 
             {rawSuggestedCmd && (
-                <div className="space-y-2.5 mt-1 select-none animate-fade-in text-left">
+                <div className="space-y-3 mt-1 select-none animate-fade-in text-left">
                     {/* Dynamic parameter inputs */}
                     {placeholders.length > 0 && (
-                        <div className="bg-[#001017] border border-[#113243] p-1.5 rounded-lg flex flex-col gap-1 text-[8px]">
+                        <div className="bg-slate-950 border border-slate-900 p-2.5 rounded-xl flex flex-col gap-2 text-[9px]">
                             <div className="text-[7.5px] text-slate-400 font-extrabold uppercase select-none tracking-wider">
                                 Configure Parameters:
                             </div>
                             {placeholders.map(p => (
-                                <div key={p} className="flex items-center gap-1">
+                                <div key={p} className="flex items-center gap-2">
                                     <span className="text-slate-400 font-medium font-mono lowercase">
                                         {p.replace(/_/g, ' ')}:
                                     </span>
@@ -2388,7 +2388,7 @@ const CursorAiAssistantComponent = ({ paneId, isWindowsLocal, onClose }: { paneI
                                         type="text"
                                         value={placeholderValues[p] || ''}
                                         onChange={(e) => setPlaceholderValues(prev => ({ ...prev, [p]: e.target.value }))}
-                                        className="flex-1 bg-[#000e14] border border-[#113243] text-slate-200 px-1.5 py-0.5 rounded text-[8px] focus:outline-none focus:border-[#00b857]"
+                                        className="flex-1 bg-slate-900/50 border border-slate-800 text-slate-200 px-2 py-1 rounded-lg text-[9px] focus:outline-none focus:border-emerald-500/50"
                                     />
                                 </div>
                             ))}
@@ -2396,10 +2396,10 @@ const CursorAiAssistantComponent = ({ paneId, isWindowsLocal, onClose }: { paneI
                     )}
 
                     {/* Terminal-Style Code Box */}
-                    <div className="rounded-lg overflow-hidden border border-[#113243] bg-[#00080d]">
-                        <div className="flex items-center justify-between bg-[#001017] px-2 py-0.5 border-b border-[#113243]">
-                            <div className="flex items-center gap-1 text-[8px] font-bold font-mono text-slate-400">
-                                <TermIcon size={8} className="text-[#00b857]" />
+                    <div className="rounded-xl overflow-hidden border border-slate-800 bg-[#020617] select-all">
+                        <div className="flex items-center justify-between bg-slate-950 px-3 py-1.5 border-b border-slate-900">
+                            <div className="flex items-center gap-1.5 text-[8.5px] font-bold font-mono text-slate-400">
+                                <TermIcon size={9} className="text-emerald-400" />
                                 <span>SUGGESTED COMMAND</span>
                             </div>
                             <button
@@ -2408,37 +2408,37 @@ const CursorAiAssistantComponent = ({ paneId, isWindowsLocal, onClose }: { paneI
                                     alert('Copied!');
                                 }}
                                 title="Copy command"
-                                className="p-0.5 hover:bg-[#113243]/60 rounded text-slate-400 hover:text-slate-200 transition-colors border-none bg-transparent cursor-pointer inline-flex items-center justify-center"
+                                className="p-1 hover:bg-slate-900 rounded-md text-slate-400 hover:text-slate-200 transition-colors border-none bg-transparent cursor-pointer inline-flex items-center justify-center"
                             >
-                                <Copy size={8} />
+                                <Copy size={10} />
                             </button>
                         </div>
-                        <pre className="p-2 font-mono text-[#00b857] text-[10px] whitespace-pre-wrap max-h-16 overflow-y-auto leading-normal text-left select-all">
+                        <pre className="p-3 font-mono text-emerald-400 text-[10.5px] bg-[#020617] whitespace-pre-wrap max-h-20 overflow-y-auto leading-relaxed text-left scrollbar-thin scrollbar-thumb-slate-800 scrollbar-track-transparent">
                             {finalCmd}
                         </pre>
                     </div>
 
-                    <div className="text-[8px] text-slate-400 leading-tight flex items-center gap-1 select-none">
-                        <AlertTriangle size={10} className="text-amber-500 shrink-0" />
+                    <div className="text-[8.5px] text-slate-400 leading-tight flex items-center gap-1.5 select-none pl-0.5">
+                        <AlertTriangle size={11} className="text-amber-500 shrink-0" />
                         <span>Needs your explicit approval before running.</span>
                     </div>
 
-                    <div className="flex gap-1.5 justify-end">
+                    <div className="flex gap-2 justify-end pt-1">
                         <button
                             onClick={() => {
                                 navigator.clipboard.writeText(finalCmd);
                                 alert('Copied!');
                             }}
-                            className="px-2 py-0.5 rounded bg-[#113243] hover:bg-[#1a445b] text-slate-200 border-none cursor-pointer text-[8px] uppercase font-bold flex items-center gap-1 transition-all"
+                            className="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-slate-350 border border-slate-800/80 cursor-pointer text-[9.5px] uppercase font-bold flex items-center gap-1.5 transition-all hover:scale-[1.02] active:scale-[0.98]"
                         >
-                            <Copy size={9} />
+                            <Copy size={10} />
                             <span>Copy</span>
                         </button>
                         <button
                             onClick={handleRun}
-                            className="px-2.5 py-0.5 rounded bg-[#00b857] hover:bg-[#00a34c] text-white border-none cursor-pointer text-[8px] uppercase font-bold flex items-center gap-1 transition-all shadow shadow-[#00b857]/20"
+                            className="px-3.5 py-1.5 rounded-lg bg-gradient-to-r from-emerald-500 to-teal-600 hover:from-emerald-400 hover:to-teal-500 text-white border-none cursor-pointer text-[9.5px] uppercase font-bold flex items-center gap-1.5 transition-all shadow-md shadow-emerald-500/10 hover:scale-[1.02] active:scale-[0.98]"
                         >
-                            <Play size={9} />
+                            <Play size={10} />
                             <span>Approve & Run</span>
                         </button>
                     </div>
@@ -8759,22 +8759,25 @@ className = {`w-full h-full p-2 bg-[#050b14] ${commentsMode ? 'cursor-crosshair'
 {
     showPaneAiPanel[paneId] && (
         <div 
-                        onClick={ (e) => e.stopPropagation() }
-    onMouseDown = {(e) => e.stopPropagation()}
-className = "absolute top-2 right-2 w-[350px] bg-[#001721]/95 backdrop-blur border border-[#113243] rounded-lg shadow-2xl p-3 z-30 flex flex-col gap-2 font-sans text-xs"
-    >
-    <div className="flex items-center justify-between border-b border-[#113243] pb-1.5 select-none" >
-        <span className="font-extrabold text-[#00b857] uppercase text-[9px] tracking-wide flex items-center gap-1" >
-            <Sparkles size={ 10 } />
-                            AI Assistant Drawer
-    </span>
-    < button
-onClick = {() => setShowPaneAiPanel(prev => ({ ...prev, [paneId]: false }))}
-className = "p-0.5 rounded hover:bg-slate-800 text-slate-500 hover:text-white border-none bg-transparent cursor-pointer"
-    >
-    <X size={ 10 } />
-        </button>
-        </div>
+            onClick={(e) => e.stopPropagation()}
+            onMouseDown={(e) => e.stopPropagation()}
+            className="absolute top-2 right-2 w-[350px] bg-[#030712]/92 backdrop-blur-xl border border-slate-800/80 rounded-xl shadow-[0_0_35px_rgba(0,184,87,0.1)] p-3.5 z-30 flex flex-col gap-2.5 font-sans text-xs text-left animate-fade-in"
+        >
+            <div className="flex items-center justify-between select-none">
+                <div className="flex items-center gap-1.5">
+                    <Sparkles size={11} className="text-[#00b857] animate-pulse" />
+                    <span className="font-bold bg-gradient-to-r from-emerald-400 via-teal-300 to-emerald-500 bg-clip-text text-transparent uppercase text-[9.5px] tracking-widest font-mono">
+                        AI Copilot Assistant
+                    </span>
+                </div>
+                <button
+                    onClick={() => setShowPaneAiPanel(prev => ({ ...prev, [paneId]: false }))}
+                    className="p-1 rounded-md hover:bg-slate-900/80 text-slate-500 hover:text-slate-350 border-none bg-transparent cursor-pointer transition-colors"
+                >
+                    <X size={11} />
+                </button>
+            </div>
+            <div className="h-[1px] w-full bg-gradient-to-r from-transparent via-[#00b857]/45 to-transparent my-0.5" />
 {
     (() => {
         const tab = tabs.find(t => t.id === activeTabId);
