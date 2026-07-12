@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { X, Loader2, AlertCircle, Server, ChevronDown, ChevronRight, Shuffle, Network, Shield } from 'lucide-react';
+import { X, Loader2, AlertCircle, Server, ChevronDown, ChevronRight, Shuffle, Network, Shield, HelpCircle } from 'lucide-react';
 
 const parsePort = (val: string): number | undefined => {
   const parsed = parseInt(val, 10);
@@ -79,6 +79,217 @@ const TerminalSimulator = ({ host, port, protocol }: { host: string; port: strin
   );
 };
 
+interface FieldExplanation {
+  title: string;
+  tooltip: string;
+  description: string;
+  technicalDetails: string;
+  example: string;
+}
+
+const FIELD_EXPLANATIONS: Record<string, FieldExplanation> = {
+  protocol: {
+    title: "Connection Protocol",
+    tooltip: "The language/method used to talk to the remote server.",
+    description: "Determines how the application communicates with the target host. SSH (Secure Shell) is the modern standard for encrypted remote terminal access and file transfers. Telnet, Rlogin, and Raw are legacy or specialized protocols used in local networks, industrial machines, and network switches without encryption.",
+    technicalDetails: "SSH uses encrypted TCP port 22, Telnet uses unencrypted TCP port 23, Rlogin uses TCP port 513, and Serial uses RS-232 COM ports.",
+    example: "SSH (Recommended for security)"
+  },
+  host: {
+    title: "Host / IP Address",
+    tooltip: "The network address of the computer you want to connect to.",
+    description: "The unique identifier of the destination server on the internet or local network. This can be a domain name (like server.example.com) or an IP address (like 192.168.1.50).",
+    technicalDetails: "Supports IPv4, IPv6, and DNS domain name resolution.",
+    example: "dev.company.com or 10.0.0.12"
+  },
+  port: {
+    title: "Port Number",
+    tooltip: "The specific 'door' or channel to connect to on the server.",
+    description: "Computers use port numbers to route network services. Think of the host address as an apartment building, and the port number as the specific apartment number you are visiting.",
+    technicalDetails: "SSH defaults to port 22, Telnet defaults to 23, WebDAV defaults to 80/443, SFTP defaults to 22.",
+    example: "22 (Default for SSH)"
+  },
+  username: {
+    title: "Username",
+    tooltip: "The login name of your user account on the remote system.",
+    description: "Identifies your user account on the target machine. The remote server uses this to determine who is logging in and what files they are allowed to access.",
+    technicalDetails: "Passed to the SSH/Telnet server during user authentication negotiation.",
+    example: "ubuntu, admin, or root"
+  },
+  password: {
+    title: "Password",
+    tooltip: "The secret code that proves you own the username.",
+    description: "Your account password used to verify your identity. In enterprise settings, public-key authentication is preferred over passwords for stronger security.",
+    technicalDetails: "Transmitted securely over the encrypted SSH channel.",
+    example: "P@ssw0rd123! (Keep this secret!)"
+  },
+  authMode: {
+    title: "Authentication Mode",
+    tooltip: "Choose between using a simple password or a secure digital key file.",
+    description: "Determines how you prove your identity to the server. 'Password' uses a typed secret. 'Keypair / Certificate' uses digital cryptographic keys (private/public key files) which are mathematically linked and virtually impossible for hackers to brute-force.",
+    technicalDetails: "SSH supports password authentication or publickey authentication (RFC 4252).",
+    example: "Keypair (Recommended for production servers)"
+  },
+  privateKey: {
+    title: "SSH Private Key",
+    tooltip: "A digital security key file that acts like a highly secure password.",
+    description: "A private key is a file containing a long secret code that stays on your computer. You configure the server with the corresponding public key. When you connect, the app uses the private key to sign a challenge, proving your identity without ever sending the key itself to the server.",
+    technicalDetails: "Supports RSA, ECDSA, Ed25519, or OpenSSH key formats (PEM/PPK).",
+    example: "id_rsa, id_ed25519"
+  },
+  privateKeyPassphrase: {
+    title: "Private Key Passphrase",
+    tooltip: "An optional password that unlocks your private key file.",
+    description: "An extra layer of security. If someone steals your private key file, they still cannot use it to connect to your servers unless they also know this passphrase.",
+    technicalDetails: "Decrypts the local key file in memory using AES-CBC or similar ciphers.",
+    example: "MyKeyPassword123"
+  },
+  publicKey: {
+    title: "SSH Public Key / Certificate",
+    tooltip: "The public certificate that matches your private key, or a signed access pass.",
+    description: "The public key or certificate is shared with the server. If you are using SSH Certificate Authentication (common in enterprise teams), this certificate is signed by a central Authority, granting you temporary access based on team rules.",
+    technicalDetails: "Accepts standard OpenSSH certificates or public key files (.pub).",
+    example: "id_rsa-cert.pub"
+  },
+  jumpHost: {
+    title: "Bastion / Jump Host",
+    tooltip: "An intermediate server used as a secure gateway to access your final destination.",
+    description: "A bastion host (or jump server) is a secure computer placed between a public network and your private network. You connect to the bastion server first, and it securely tunnels your traffic to the destination server that cannot be reached directly from the internet.",
+    technicalDetails: "Sets up a ProxyJump tunnel by establishing a channel session and forwarding direct TCP traffic.",
+    example: "bastion.mycompany.com"
+  },
+  proxyType: {
+    title: "Connection Proxy Type",
+    tooltip: "Route your traffic through an intermediate proxy server.",
+    description: "Allows you to route your connection through a SOCKS or HTTP proxy server. Useful if you are on a restricted corporate network or need to mask your source IP address.",
+    technicalDetails: "Supports SOCKS4, SOCKS5, or HTTP CONNECT (proxy tunneling).",
+    example: "SOCKS5 Proxy"
+  },
+  forwardAgent: {
+    title: "Forward SSH Agent",
+    tooltip: "Share your local keys with the remote server so it can access other systems.",
+    description: "Enables agent forwarding. When you connect to Server A, Server A can securely use the SSH keys on your local machine to connect to Server B (like downloading private code from GitHub) without you having to copy your private keys onto Server A.",
+    technicalDetails: "Enables SSH Agent Forwarding (RFC 4252) over the active channel.",
+    example: "Enabled (if you need to run git pull on the remote server)"
+  },
+  skipHostKey: {
+    title: "Skip Host Verification",
+    tooltip: "Trust the remote server immediately without checking its signature.",
+    description: "Skips validating the server's identity signature against your stored trust list. Disabling this is convenient for quick local testing, but exposes you to Man-in-the-Middle attacks where a hacker intercepts your connection.",
+    technicalDetails: "Bypasses known_hosts / TOFU key fingerprint matching.",
+    example: "Disabled (Recommended for safety)"
+  },
+  strongCiphers: {
+    title: "Strong Ciphers Only",
+    tooltip: "Enforce only modern, highly secure encryption algorithms.",
+    description: "Forces the application to disable older, weaker cryptographic algorithms (like 3DES or SHA-1) that are susceptible to modern decryption attacks. Ideal for FIPS/HIPAA compliance.",
+    technicalDetails: "Restricts ciphers to AES-GCM and key exchanges to modern ECDH algorithms.",
+    example: "Enabled (Recommended for compliance)"
+  },
+  enableX11: {
+    title: "Enable X11 GUI",
+    tooltip: "Allows visual desktop apps running on the server to open on your local computer.",
+    description: "Forwards graphical application windows. If you run a visual program (like a text editor or web browser) on the command line of the remote Linux server, its window will open directly on your local computer screen.",
+    technicalDetails: "Bridges the remote DISPLAY socket to your local X server (127.0.0.1:6000).",
+    example: "Enabled (for graphical applications)"
+  },
+  keepaliveInterval: {
+    title: "Keepalive Interval",
+    tooltip: "Send regular pings to prevent the connection from dying due to inactivity.",
+    description: "Sends periodic empty packets to the server. This convinces firewalls and routers that the connection is active so they don't automatically close it when you step away from your keyboard.",
+    technicalDetails: "Sends SSH keepalive packets every N seconds.",
+    example: "30 seconds"
+  },
+  sessionLogging: {
+    title: "Session Logging to Flat File",
+    tooltip: "Save everything printed on your screen into a local text file.",
+    description: "Appends all incoming terminal text, commands, and outputs to a file on your local hard drive. Extremely helpful for auditing operations, keeping historical logs, or troubleshooting long terminal outputs.",
+    technicalDetails: "Appends stdout streams directly to the local filesystem.",
+    example: "Enabled (to document critical server edits)"
+  },
+  sessionLogMode: {
+    title: "Log File Format Mode",
+    tooltip: "Choose between clean, plain text logs or raw files retaining formatting.",
+    description: "Printable Text strips colors, cursor movements, and control keys so you get a clean text log. Raw Output saves the exact bytes sent by the server, preserving colors and formatting when viewed in terminal readers.",
+    technicalDetails: "Printable mode strips ANSI escape sequences using regex.",
+    example: "Printable Text (highly readable)"
+  },
+  overrideAlgos: {
+    title: "Override Default Cryptographic Algorithms",
+    tooltip: "Manually choose which encryption methods your system is allowed to use.",
+    description: "Allows network administrators and security auditors to restrict or permit specific mathematical algorithms used for host keys, encryption, and key exchange during connection setup.",
+    technicalDetails: "Allows configuring custom lists for KEX, HostKeys, Ciphers, and MACs.",
+    example: "Disabled (use defaults)"
+  },
+  jumpPort: {
+    title: "Bastion Port",
+    tooltip: "The SSH port of the bastion server (typically 22).",
+    description: "The destination port used to talk to the bastion server. Usually 22.",
+    technicalDetails: "Used in the initial bastion connection handshake.",
+    example: "22"
+  },
+  jumpUsername: {
+    title: "Bastion Username",
+    tooltip: "The user account name on the bastion server.",
+    description: "Your username on the bastion server.",
+    technicalDetails: "Passed during authentication with the bastion server.",
+    example: "bastion-admin"
+  },
+  jumpPassword: {
+    title: "Bastion Password",
+    tooltip: "The account password for the bastion server username.",
+    description: "The password used to log in to the bastion server.",
+    technicalDetails: "Transmitted securely over the initial bastion SSH tunnel.",
+    example: "BastionPass123!"
+  },
+  jumpPrivateKey: {
+    title: "Bastion Private Key",
+    tooltip: "The SSH private key file used to authenticate with the bastion server.",
+    description: "The private key file used to establish authentication with the bastion host.",
+    technicalDetails: "Passed to the userauth_pubkey_file handler for the bastion session.",
+    example: "id_rsa_bastion"
+  },
+  proxyHost: {
+    title: "Proxy Host / IP Address",
+    tooltip: "The network address of the proxy server.",
+    description: "The address of the proxy server that tunnels your traffic. Commonly localhost (127.0.0.1) for local SOCKS tunnels.",
+    technicalDetails: "Establishes a socket handshake with the proxy server before sending target payload.",
+    example: "127.0.0.1 or proxy.local"
+  },
+  proxyPort: {
+    title: "Proxy Port",
+    tooltip: "The network port of your proxy server.",
+    description: "The port number on which the proxy server listens. Standard SOCKS proxies use 1080; HTTP proxies use 8080.",
+    technicalDetails: "Port of the local or remote proxy server to connect to.",
+    example: "1080 (Default for SOCKS)"
+  }
+};
+
+const FieldHelp = ({ fieldKey, onShowExplanation }: { fieldKey: string, onShowExplanation: (explanation: FieldExplanation) => void }) => {
+  const explanation = FIELD_EXPLANATIONS[fieldKey];
+  if (!explanation) return null;
+
+  return (
+    <span className="inline-flex items-center ml-1 group relative">
+      <button
+        type="button"
+        onClick={() => onShowExplanation(explanation)}
+        className="p-0.5 rounded hover:bg-surface-hover text-text-muted hover:text-text-primary transition-all border-none bg-transparent cursor-pointer inline-flex items-center justify-center"
+        title="Click to read detailed explanation"
+      >
+        <HelpCircle size={11} />
+      </button>
+      
+      {/* Layman tooltip */}
+      <span className="absolute bottom-full left-1/2 -translate-x-1/2 mb-1.5 hidden group-hover:block w-48 p-2 bg-[#001721] text-text-primary text-[10px] rounded-lg border border-slate-800 shadow-xl z-20 pointer-events-none select-none text-center">
+        {explanation.tooltip}
+        <span className="block mt-1 text-[8.5px] text-brand-500 font-extrabold uppercase">Click for details</span>
+        <span className="absolute top-full left-1/2 -translate-x-1/2 -mt-1 border-4 border-transparent border-t-[#001721]" />
+      </span>
+    </span>
+  );
+};
+
 export function ConnectionModal({ onClose }: ConnectionModalProps) {
   const connect = useConnectionStore((s) => s.connect);
   const saveProfile = useConnectionStore((s) => s.saveProfile);
@@ -99,6 +310,7 @@ export function ConnectionModal({ onClose }: ConnectionModalProps) {
   const [showSetupMaster, setShowSetupMaster] = useState(false);
   const [isTesting, setIsTesting] = useState(false);
   const [testSuccess, setTestSuccess] = useState<string | null>(null);
+  const [activeExplanation, setActiveExplanation] = useState<FieldExplanation | null>(null);
 
   const [authMode, setAuthMode] = useState<'password' | 'keypair'>('password');
   const [privateKey, setPrivateKey] = useState('');
@@ -367,8 +579,9 @@ export function ConnectionModal({ onClose }: ConnectionModalProps) {
         <div className="p-5 space-y-4 overflow-y-auto">
           {/* Protocol Selection */}
           <div className="text-left">
-            <label className="block text-[10px] font-bold text-text-secondary uppercase tracking-wider mb-1.5">
-              Protocol
+            <label className="flex items-center text-[10px] font-bold text-text-secondary uppercase tracking-wider mb-1.5">
+              <span>Protocol</span>
+              <FieldHelp fieldKey="protocol" onShowExplanation={setActiveExplanation} />
             </label>
             <div className="flex bg-surface-2 p-0.5 rounded-lg border border-border flex-wrap gap-0.5">
               {(['ssh', 'telnet', 'rlogin', 'raw', 'serial', 'local'] as const).map((p) => (
@@ -410,8 +623,9 @@ export function ConnectionModal({ onClose }: ConnectionModalProps) {
           {protocol !== 'serial' && protocol !== 'local' && (
             <div className="flex gap-3">
               <div className="flex-1 text-left">
-                <label className="block text-[10px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider mb-1.5">
-                  Host
+                <label className="flex items-center text-[10px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider mb-1.5">
+                  <span>Host</span>
+                  <FieldHelp fieldKey="host" onShowExplanation={setActiveExplanation} />
                 </label>
                 <input
                   type="text"
@@ -425,8 +639,9 @@ export function ConnectionModal({ onClose }: ConnectionModalProps) {
                 />
               </div>
               <div className="w-20 animate-fade-in text-left">
-                <label className="block text-[10px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider mb-1.5">
-                  Port
+                <label className="flex items-center text-[10px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider mb-1.5">
+                  <span>Port</span>
+                  <FieldHelp fieldKey="port" onShowExplanation={setActiveExplanation} />
                 </label>
                 <input
                   type="text"
@@ -444,8 +659,9 @@ export function ConnectionModal({ onClose }: ConnectionModalProps) {
           {protocol === 'serial' && (
             <div className="flex gap-3 animate-fade-in">
               <div className="flex-1 text-left">
-                <label className="block text-[10px] font-bold text-text-secondary uppercase tracking-wider mb-1.5">
-                  Serial Line
+                <label className="flex items-center text-[10px] font-bold text-text-secondary uppercase tracking-wider mb-1.5">
+                  <span>Serial Line</span>
+                  <FieldHelp fieldKey="host" onShowExplanation={setActiveExplanation} />
                 </label>
                 <input
                   type="text"
@@ -456,8 +672,9 @@ export function ConnectionModal({ onClose }: ConnectionModalProps) {
                 />
               </div>
               <div className="w-28 text-left">
-                <label className="block text-[10px] font-bold text-text-secondary uppercase tracking-wider mb-1.5">
-                  Speed (Baud)
+                <label className="flex items-center text-[10px] font-bold text-text-secondary uppercase tracking-wider mb-1.5">
+                  <span>Speed (Baud)</span>
+                  <FieldHelp fieldKey="port" onShowExplanation={setActiveExplanation} />
                 </label>
                 <select
                   value={port}
@@ -477,8 +694,9 @@ export function ConnectionModal({ onClose }: ConnectionModalProps) {
           {/* Username */}
           {(protocol === 'ssh' || protocol === 'telnet' || protocol === 'rlogin') && (
             <div className="text-left animate-fade-in">
-              <label className="block text-[10px] font-bold text-text-secondary uppercase tracking-wider mb-1.5">
-                Username
+              <label className="flex items-center text-[10px] font-bold text-text-secondary uppercase tracking-wider mb-1.5">
+                <span>Username</span>
+                <FieldHelp fieldKey="username" onShowExplanation={setActiveExplanation} />
               </label>
               <input
                 type="text"
@@ -495,8 +713,9 @@ export function ConnectionModal({ onClose }: ConnectionModalProps) {
           {/* Authentication Mode (only for SSH) */}
           {protocol === 'ssh' && (
             <div className="text-left animate-fade-in">
-              <label className="block text-[10px] font-bold text-text-secondary uppercase tracking-wider mb-1.5">
-                Authentication Mode
+              <label className="flex items-center text-[10px] font-bold text-text-secondary uppercase tracking-wider mb-1.5">
+                <span>Authentication Mode</span>
+                <FieldHelp fieldKey="authMode" onShowExplanation={setActiveExplanation} />
               </label>
               <div className="flex gap-1 bg-surface-2 p-0.5 rounded-lg border border-border">
                 <button
@@ -528,8 +747,9 @@ export function ConnectionModal({ onClose }: ConnectionModalProps) {
           {/* Password Auth */}
           {((protocol === 'ssh' && authMode === 'password') || protocol === 'telnet' || protocol === 'rlogin') && (
             <div className="text-left animate-fade-in">
-              <label className="block text-[10px] font-bold text-text-secondary uppercase tracking-wider mb-1.5">
-                Password
+              <label className="flex items-center text-[10px] font-bold text-text-secondary uppercase tracking-wider mb-1.5">
+                <span>Password</span>
+                <FieldHelp fieldKey="password" onShowExplanation={setActiveExplanation} />
               </label>
               <input
                 type="password"
@@ -548,8 +768,9 @@ export function ConnectionModal({ onClose }: ConnectionModalProps) {
             <div className="space-y-3.5 animate-fade-in text-left">
               <div>
                 <div className="flex items-center justify-between mb-1.5">
-                  <label className="block text-[10px] font-bold text-text-secondary uppercase tracking-wider">
-                    SSH Private Key
+                  <label className="flex items-center text-[10px] font-bold text-text-secondary uppercase tracking-wider">
+                    <span>SSH Private Key</span>
+                    <FieldHelp fieldKey="privateKey" onShowExplanation={setActiveExplanation} />
                   </label>
                   <div className="flex gap-2 text-[9px] font-bold">
                     <button
@@ -596,8 +817,9 @@ export function ConnectionModal({ onClose }: ConnectionModalProps) {
               </div>
 
               <div>
-                <label className="block text-[10px] font-bold text-text-secondary uppercase tracking-wider mb-1.5">
-                  Private Key Passphrase (Optional)
+                <label className="flex items-center text-[10px] font-bold text-text-secondary uppercase tracking-wider mb-1.5">
+                  <span>Private Key Passphrase (Optional)</span>
+                  <FieldHelp fieldKey="privateKeyPassphrase" onShowExplanation={setActiveExplanation} />
                 </label>
                 <input
                   type="password"
@@ -612,8 +834,9 @@ export function ConnectionModal({ onClose }: ConnectionModalProps) {
 
               <div>
                 <div className="flex items-center justify-between mb-1.5">
-                  <label className="block text-[10px] font-bold text-text-secondary uppercase tracking-wider">
-                    SSH Certificate / Public Key (Optional)
+                  <label className="flex items-center text-[10px] font-bold text-text-secondary uppercase tracking-wider">
+                    <span>SSH Certificate / Public Key (Optional)</span>
+                    <FieldHelp fieldKey="publicKey" onShowExplanation={setActiveExplanation} />
                   </label>
                   <div className="flex gap-2 text-[9px] font-bold">
                     <button
@@ -699,8 +922,9 @@ export function ConnectionModal({ onClose }: ConnectionModalProps) {
                     <div className="space-y-3 pt-2.5 border-t border-border/80">
                       <div className="flex gap-2 text-left">
                         <div className="flex-1">
-                          <label className="block text-[9px] font-bold text-text-secondary uppercase tracking-wider mb-1">
-                            Bastion Host
+                          <label className="flex items-center text-[9px] font-bold text-text-secondary uppercase tracking-wider mb-1">
+                            <span>Bastion Host</span>
+                            <FieldHelp fieldKey="jumpHost" onShowExplanation={setActiveExplanation} />
                           </label>
                           <input
                             type="text"
@@ -711,8 +935,9 @@ export function ConnectionModal({ onClose }: ConnectionModalProps) {
                           />
                         </div>
                         <div className="w-16">
-                          <label className="block text-[9px] font-bold text-text-secondary uppercase tracking-wider mb-1">
-                            Port
+                          <label className="flex items-center text-[9px] font-bold text-text-secondary uppercase tracking-wider mb-1">
+                            <span>Port</span>
+                            <FieldHelp fieldKey="jumpPort" onShowExplanation={setActiveExplanation} />
                           </label>
                           <input
                             type="text"
@@ -725,8 +950,9 @@ export function ConnectionModal({ onClose }: ConnectionModalProps) {
 
                       <div className="flex gap-2 text-left">
                         <div className="flex-1">
-                          <label className="block text-[9px] font-bold text-text-secondary uppercase tracking-wider mb-1">
-                            Bastion Username
+                          <label className="flex items-center text-[9px] font-bold text-text-secondary uppercase tracking-wider mb-1">
+                            <span>Bastion Username</span>
+                            <FieldHelp fieldKey="jumpUsername" onShowExplanation={setActiveExplanation} />
                           </label>
                           <input
                             type="text"
@@ -737,8 +963,9 @@ export function ConnectionModal({ onClose }: ConnectionModalProps) {
                           />
                         </div>
                         <div className="flex-1">
-                          <label className="block text-[9px] font-bold text-text-secondary uppercase tracking-wider mb-1">
-                            Auth Mode
+                          <label className="flex items-center text-[9px] font-bold text-text-secondary uppercase tracking-wider mb-1">
+                            <span>Auth Mode</span>
+                            <FieldHelp fieldKey="authMode" onShowExplanation={setActiveExplanation} />
                           </label>
                           <select
                             value={jumpAuthMode}
@@ -753,8 +980,9 @@ export function ConnectionModal({ onClose }: ConnectionModalProps) {
 
                       {jumpAuthMode === 'password' ? (
                         <div className="text-left">
-                          <label className="block text-[9px] font-bold text-text-secondary uppercase tracking-wider mb-1">
-                            Bastion Password
+                          <label className="flex items-center text-[9px] font-bold text-text-secondary uppercase tracking-wider mb-1">
+                            <span>Bastion Password</span>
+                            <FieldHelp fieldKey="jumpPassword" onShowExplanation={setActiveExplanation} />
                           </label>
                           <input
                             type="password"
@@ -767,7 +995,10 @@ export function ConnectionModal({ onClose }: ConnectionModalProps) {
                       ) : (
                         <div className="text-left">
                           <div className="flex justify-between items-center mb-1">
-                            <span className="text-[9px] font-bold text-text-secondary uppercase">Bastion Private Key:</span>
+                            <span className="flex items-center text-[9px] font-bold text-text-secondary uppercase">
+                              <span>Bastion Private Key</span>
+                              <FieldHelp fieldKey="jumpPrivateKey" onShowExplanation={setActiveExplanation} />
+                            </span>
                             <div className="flex gap-1.5 text-[8px] font-bold">
                               <button type="button" onClick={() => setJumpKeyInputType('file')} className={`bg-transparent border-none cursor-pointer ${jumpKeyInputType === 'file' ? 'text-brand-500 underline' : 'text-text-muted'}`}>File</button>
                               <button type="button" onClick={() => setJumpKeyInputType('text')} className={`bg-transparent border-none cursor-pointer ${jumpKeyInputType === 'text' ? 'text-brand-500 underline' : 'text-text-muted'}`}>Paste</button>
@@ -828,8 +1059,9 @@ export function ConnectionModal({ onClose }: ConnectionModalProps) {
               {expandedSection === 'proxy' && (
                 <div className="p-3.5 space-y-3.5 border-t border-border animate-fade-in bg-surface-1">
                   <div className="text-left">
-                    <label className="block text-[9px] font-bold text-text-secondary uppercase tracking-wider mb-1">
-                      Proxy Type
+                    <label className="flex items-center text-[9px] font-bold text-text-secondary uppercase tracking-wider mb-1">
+                      <span>Proxy Type</span>
+                      <FieldHelp fieldKey="proxyType" onShowExplanation={setActiveExplanation} />
                     </label>
                     <select
                       value={proxyType}
@@ -846,8 +1078,9 @@ export function ConnectionModal({ onClose }: ConnectionModalProps) {
                   {proxyType !== 'none' && (
                     <div className="flex gap-2 text-left animate-fade-in">
                       <div className="flex-1">
-                        <label className="block text-[9px] font-bold text-text-secondary uppercase tracking-wider mb-1">
-                          Proxy Host / IP
+                        <label className="flex items-center text-[9px] font-bold text-text-secondary uppercase tracking-wider mb-1">
+                          <span>Proxy Host / IP</span>
+                          <FieldHelp fieldKey="proxyHost" onShowExplanation={setActiveExplanation} />
                         </label>
                         <input
                           type="text"
@@ -858,8 +1091,9 @@ export function ConnectionModal({ onClose }: ConnectionModalProps) {
                         />
                       </div>
                       <div className="w-20">
-                        <label className="block text-[9px] font-bold text-text-secondary uppercase tracking-wider mb-1">
-                          Proxy Port
+                        <label className="flex items-center text-[9px] font-bold text-text-secondary uppercase tracking-wider mb-1">
+                          <span>Proxy Port</span>
+                          <FieldHelp fieldKey="proxyPort" onShowExplanation={setActiveExplanation} />
                         </label>
                         <input
                           type="text"
@@ -903,7 +1137,10 @@ export function ConnectionModal({ onClose }: ConnectionModalProps) {
                           onChange={(e) => setForwardAgent(e.target.checked)}
                           className="rounded border-border text-brand-500 focus:ring-brand-500/30"
                         />
-                        <span className="text-xs font-bold text-text-secondary">Forward SSH Agent</span>
+                        <span className="flex items-center text-xs font-bold text-text-secondary">
+                          <span>Forward SSH Agent</span>
+                          <FieldHelp fieldKey="forwardAgent" onShowExplanation={setActiveExplanation} />
+                        </span>
                       </div>
                       <span className="text-[10px] text-text-muted pl-6">Reuse local SSH keys on remote machine.</span>
                     </label>
@@ -916,7 +1153,10 @@ export function ConnectionModal({ onClose }: ConnectionModalProps) {
                           onChange={(e) => setSkipHostKey(e.target.checked)}
                           className="rounded border-border text-brand-500 focus:ring-brand-500/30"
                         />
-                        <span className="text-xs font-bold text-text-secondary">Skip Host Verification</span>
+                        <span className="flex items-center text-xs font-bold text-text-secondary">
+                          <span>Skip Host Verification</span>
+                          <FieldHelp fieldKey="skipHostKey" onShowExplanation={setActiveExplanation} />
+                        </span>
                       </div>
                       <span className="text-[10px] text-amber-600 dark:text-amber-500 pl-6">Ignore server identification warnings.</span>
                     </label>
@@ -929,7 +1169,10 @@ export function ConnectionModal({ onClose }: ConnectionModalProps) {
                           onChange={(e) => setStrongCiphers(e.target.checked)}
                           className="rounded border-border text-brand-500 focus:ring-brand-500/30"
                         />
-                        <span className="text-xs font-bold text-text-secondary">Strong Ciphers Only</span>
+                        <span className="flex items-center text-xs font-bold text-text-secondary">
+                          <span>Strong Ciphers Only</span>
+                          <FieldHelp fieldKey="strongCiphers" onShowExplanation={setActiveExplanation} />
+                        </span>
                       </div>
                       <span className="text-[10px] text-text-muted pl-6">Restrict allowed algorithms to secure ones.</span>
                     </label>
@@ -942,14 +1185,18 @@ export function ConnectionModal({ onClose }: ConnectionModalProps) {
                           onChange={(e) => setEnableX11(e.target.checked)}
                           className="rounded border-border text-brand-500 focus:ring-brand-500/30"
                         />
-                        <span className="text-xs font-bold text-text-secondary">Enable X11 GUI</span>
+                        <span className="flex items-center text-xs font-bold text-text-secondary">
+                          <span>Enable X11 GUI</span>
+                          <FieldHelp fieldKey="enableX11" onShowExplanation={setActiveExplanation} />
+                        </span>
                       </div>
                       <span className="text-[10px] text-text-muted pl-6">Run remote graphic apps locally.</span>
                     </label>
 
                     <div className="flex flex-col gap-1 col-span-1 sm:col-span-2 border-t border-border/60 pt-2.5">
-                      <label className="text-xs font-bold text-text-secondary uppercase tracking-wider flex items-center gap-1" title="Keepalive: Sends periodic ping messages to keep connection active and prevent server idle timeouts.">
+                      <label className="flex items-center text-xs font-bold text-text-secondary uppercase tracking-wider gap-1" title="Keepalive: Sends periodic ping messages to keep connection active and prevent server idle timeouts.">
                         <span>Keepalive Interval</span>
+                        <FieldHelp fieldKey="keepaliveInterval" onShowExplanation={setActiveExplanation} />
                       </label>
                       <div className="flex items-center gap-2">
                         <input
@@ -972,7 +1219,10 @@ export function ConnectionModal({ onClose }: ConnectionModalProps) {
                           onChange={(e) => setSessionLogging(e.target.checked)}
                           className="rounded border-border text-brand-500 focus:ring-brand-500/30"
                         />
-                        <span className="text-xs font-bold text-text-secondary uppercase tracking-wider">Enable Session Logging to Flat File</span>
+                        <span className="flex items-center text-xs font-bold text-text-secondary uppercase tracking-wider">
+                          <span>Enable Session Logging to Flat File</span>
+                          <FieldHelp fieldKey="sessionLogging" onShowExplanation={setActiveExplanation} />
+                        </span>
                       </label>
                       
                       {sessionLogging && (
@@ -1000,8 +1250,9 @@ export function ConnectionModal({ onClose }: ConnectionModalProps) {
                           </div>
 
                           <div>
-                            <label className="block text-[9px] font-bold text-text-secondary uppercase tracking-wider mb-1">
-                              Log File Format Mode
+                            <label className="flex items-center text-[9px] font-bold text-text-secondary uppercase tracking-wider mb-1">
+                              <span>Log File Format Mode</span>
+                              <FieldHelp fieldKey="sessionLogMode" onShowExplanation={setActiveExplanation} />
                             </label>
                             <select
                               value={sessionLogMode}
@@ -1023,7 +1274,10 @@ export function ConnectionModal({ onClose }: ConnectionModalProps) {
                         onChange={(e) => setOverrideAlgos(e.target.checked)}
                         className="rounded border-border text-brand-500 focus:ring-brand-500/30"
                       />
-                      <span className="text-xs font-bold text-text-secondary uppercase tracking-wider">Override Default Cryptographic Algorithms</span>
+                      <span className="flex items-center text-xs font-bold text-text-secondary uppercase tracking-wider">
+                        <span>Override Default Cryptographic Algorithms</span>
+                        <FieldHelp fieldKey="overrideAlgos" onShowExplanation={setActiveExplanation} />
+                      </span>
                     </label>
                   </div>
 
@@ -1229,6 +1483,72 @@ export function ConnectionModal({ onClose }: ConnectionModalProps) {
           onClose={() => setShowSetupMaster(false)}
           mode="setup"
         />
+      )}
+
+      {activeExplanation && (
+        <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-fade-in select-none">
+          <div className="absolute inset-0 cursor-default" onClick={() => setActiveExplanation(null)} />
+          
+          <div className="relative w-full max-w-sm bg-[#001721] border border-slate-800 rounded-xl shadow-2xl p-5 font-sans text-slate-300 z-10 text-xs">
+            {/* Header */}
+            <div className="flex items-center justify-between border-b border-slate-800 pb-2.5 mb-3.5">
+              <div className="flex items-center gap-1.5 text-[#00b857]">
+                <HelpCircle size={13} className="animate-pulse" />
+                <span className="font-bold text-white uppercase tracking-wider text-[10px]">
+                  {activeExplanation.title}
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setActiveExplanation(null)}
+                className="p-1 rounded-md hover:bg-slate-800/40 text-slate-400 hover:text-white transition-colors border-none bg-transparent cursor-pointer"
+              >
+                <X size={14} />
+              </button>
+            </div>
+
+            {/* Content */}
+            <div className="space-y-3.5 max-h-[60vh] overflow-y-auto pr-1">
+              <div>
+                <span className="text-[9px] font-bold text-[#00b857] uppercase tracking-wider block mb-1">
+                  Layman Summary
+                </span>
+                <p className="text-slate-200 leading-relaxed font-medium">
+                  {activeExplanation.description}
+                </p>
+              </div>
+
+              <div>
+                <span className="text-[9px] font-bold text-slate-500 uppercase tracking-wider block mb-1">
+                  Technical Details (Under the Hood)
+                </span>
+                <p className="text-slate-400 font-mono text-[10px] leading-relaxed">
+                  {activeExplanation.technicalDetails}
+                </p>
+              </div>
+
+              <div>
+                <span className="text-[9px] font-bold text-slate-500 uppercase tracking-wider block mb-1">
+                  Example / Default
+                </span>
+                <div className="bg-slate-950/40 border border-slate-850 rounded-lg p-2 font-mono text-[10.5px] text-[#00b857] select-text">
+                  {activeExplanation.example}
+                </div>
+              </div>
+            </div>
+
+            {/* Footer */}
+            <div className="border-t border-slate-800 pt-3 mt-4 flex justify-end">
+              <button
+                type="button"
+                onClick={() => setActiveExplanation(null)}
+                className="px-4 py-1.5 bg-[#00b857] hover:bg-[#009b46] text-white font-bold rounded-lg cursor-pointer transition-colors border-none text-[10px]"
+              >
+                Got it!
+              </button>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );
