@@ -2130,8 +2130,9 @@ const CursorAiAssistantComponent = ({ paneId, isWindowsLocal, onClose }: { paneI
     const [_suggestedParams, setSuggestedParams] = useState<Array<{ placeholder: string; desc: string }>>([]);
     const [_suggestedOutput, setSuggestedOutput] = useState<string>('');
 
-    const handleGenerate = async () => {
-        if (!promptText.trim()) return;
+    const handleGenerate = async (overridePrompt?: string) => {
+        const queryToUse = overridePrompt !== undefined ? overridePrompt : promptText;
+        if (!queryToUse.trim()) return;
         setLoading(true);
         setRawSuggestedCmd(null);
         setPlaceholders([]);
@@ -2140,7 +2141,7 @@ const CursorAiAssistantComponent = ({ paneId, isWindowsLocal, onClose }: { paneI
         setSuggestedOutput('');
 
         // Short-term memory pronoun substitution
-        let resolvedPrompt = promptText.trim();
+        let resolvedPrompt = queryToUse.trim();
         const lastTarget = localStorage.getItem('filepilot_ai_last_target_' + paneId);
         if (lastTarget) {
             resolvedPrompt = resolvedPrompt
@@ -2285,89 +2286,132 @@ const CursorAiAssistantComponent = ({ paneId, isWindowsLocal, onClose }: { paneI
     };
 
     return (
-        <div className= "flex flex-col gap-2" >
-        <div className="flex gap-1" >
-            <input
-          type="text"
-    placeholder = "I need to..."
-    value = { promptText }
-    onChange = {(e) => setPromptText(e.target.value)}
-onKeyDown = {(e) => {
-    if (e.key === 'Enter') handleGenerate();
-}}
-className = "flex-1 bg-[#000e14] border border-[#113243] text-slate-200 px-2 py-0.5 rounded text-[10px] focus:outline-none focus:border-[#00b857] font-semibold"
-    />
-    <button
-          onClick={ handleGenerate }
-disabled = { loading }
-className = "px-1.5 py-0.5 rounded bg-[#00b857] hover:bg-[#00a34c] text-white border-none cursor-pointer font-bold text-[9px] uppercase disabled:opacity-50 shrink-0"
-    >
-    { loading? '...': 'Ask' }
-    </button>
-    </div>
-
-{
-    loading && (
-        <AiThinkingSimulator prompt={ promptText } />
-      )
-}
-
-{
-    rawSuggestedCmd && (
-        <div className="space-y-1.5 mt-1 select-none" >
-            {/* Dynamic parameter inputs */ }
-    {
-        placeholders.length > 0 && (
-            <div className="bg-[#001017] border border-[#113243] p-1.5 rounded flex flex-col gap-1 text-[8px]" >
-                <div className="text-[7.5px] text-slate-400 font-extrabold uppercase select-none tracking-wider" > Configure Parameters: </div>
-        {
-            placeholders.map(p => (
-                <div key= { p } className = "flex items-center gap-1" >
-                <span className="text-slate-400 font-medium font-mono lowercase" > { p.replace(/_/g, ' ') }: </span>
-            < input
-                    type = "text"
-                    value = { placeholderValues[p] || '' }
-                    onChange = {(e) => setPlaceholderValues(prev => ({ ...prev, [p]: e.target.value }))}
-        className = "flex-1 bg-[#000e14] border border-[#113243] text-slate-200 px-1 py-0.2 rounded text-[8px] focus:outline-none focus:border-[#00b857]"
-            />
+        <div className="flex flex-col gap-2.5" >
+            {/* Search Box / Chat Bar */}
+            <div className="relative flex items-center bg-[#000e14] border border-[#113243]/80 rounded-lg p-1 px-2 focus-within:border-[#00b857] focus-within:ring-1 focus-within:ring-[#00b857]/30 transition-all">
+                <input
+                    type="text"
+                    placeholder="Ask AI Copilot at cursor..."
+                    value={promptText}
+                    onChange={(e) => setPromptText(e.target.value)}
+                    onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                            handleGenerate();
+                        }
+                    }}
+                    className="flex-1 bg-transparent text-slate-100 text-[10px] focus:outline-none font-semibold pr-8"
+                />
+                <button
+                    onClick={() => handleGenerate()}
+                    disabled={loading}
+                    className="absolute right-1 px-2 py-0.5 rounded bg-[#00b857] hover:bg-[#00a34c] text-white border-none cursor-pointer flex items-center justify-center disabled:opacity-50 transition-colors shrink-0"
+                >
+                    {loading ? <Loader2 size={9} className="animate-spin" /> : <Send size={9} />}
+                </button>
             </div>
-              ))
-    }
-    </div>
-          )
-}
 
-<div className="text-[8px] text-amber-500 font-extrabold uppercase tracking-wide" > Suggested Command: </div>
-    < pre className = "bg-[#000e14] border border-[#113243] p-1.5 rounded font-mono text-emerald-450 text-[10px] select-all text-left block w-full whitespace-pre-wrap max-h-16 overflow-y-auto" >
-        { finalCmd }
-        </pre>
-        <div className="text-[8px] text-slate-400 leading-tight flex items-center gap-1 select-none">
-            <AlertTriangle size={10} className="text-amber-500 shrink-0" />
-            <span>Needs your explicit approval before running.</span>
+            {/* Suggestions Chips (only when not loading and no command is generated yet) */}
+            {!loading && !rawSuggestedCmd && (
+                <div className="flex flex-wrap gap-1 mt-0.5 justify-start select-none">
+                    {[
+                        { label: 'list files', query: 'ls -la' },
+                        { label: 'check status', query: 'git status' },
+                        { label: 'open domains', query: 'cd domains' }
+                    ].map((chip, idx) => (
+                        <button
+                            key={idx}
+                            type="button"
+                            onClick={() => {
+                                setPromptText(chip.query);
+                                handleGenerate(chip.query);
+                            }}
+                            className="px-2 py-0.5 bg-[#001017] hover:bg-[#001c29] border border-[#113243]/50 hover:border-[#00b857]/30 rounded text-[8px] text-slate-400 hover:text-[#00b857] transition-all cursor-pointer font-medium"
+                        >
+                            {chip.label}
+                        </button>
+                    ))}
+                </div>
+            )}
+
+            {loading && (
+                <AiThinkingSimulator prompt={promptText} />
+            )}
+
+            {rawSuggestedCmd && (
+                <div className="space-y-2.5 mt-1 select-none animate-fade-in text-left">
+                    {/* Dynamic parameter inputs */}
+                    {placeholders.length > 0 && (
+                        <div className="bg-[#001017] border border-[#113243] p-1.5 rounded-lg flex flex-col gap-1 text-[8px]">
+                            <div className="text-[7.5px] text-slate-400 font-extrabold uppercase select-none tracking-wider">
+                                Configure Parameters:
+                            </div>
+                            {placeholders.map(p => (
+                                <div key={p} className="flex items-center gap-1">
+                                    <span className="text-slate-400 font-medium font-mono lowercase">
+                                        {p.replace(/_/g, ' ')}:
+                                    </span>
+                                    <input
+                                        type="text"
+                                        value={placeholderValues[p] || ''}
+                                        onChange={(e) => setPlaceholderValues(prev => ({ ...prev, [p]: e.target.value }))}
+                                        className="flex-1 bg-[#000e14] border border-[#113243] text-slate-200 px-1.5 py-0.5 rounded text-[8px] focus:outline-none focus:border-[#00b857]"
+                                    />
+                                </div>
+                            ))}
+                        </div>
+                    )}
+
+                    {/* Terminal-Style Code Box */}
+                    <div className="rounded-lg overflow-hidden border border-[#113243] bg-[#00080d]">
+                        <div className="flex items-center justify-between bg-[#001017] px-2 py-0.5 border-b border-[#113243]">
+                            <div className="flex items-center gap-1 text-[8px] font-bold font-mono text-slate-400">
+                                <TermIcon size={8} className="text-[#00b857]" />
+                                <span>SUGGESTED COMMAND</span>
+                            </div>
+                            <button
+                                onClick={() => {
+                                    navigator.clipboard.writeText(finalCmd);
+                                    alert('Copied!');
+                                }}
+                                title="Copy command"
+                                className="p-0.5 hover:bg-[#113243]/60 rounded text-slate-400 hover:text-slate-200 transition-colors border-none bg-transparent cursor-pointer inline-flex items-center justify-center"
+                            >
+                                <Copy size={8} />
+                            </button>
+                        </div>
+                        <pre className="p-2 font-mono text-[#00b857] text-[10px] whitespace-pre-wrap max-h-16 overflow-y-auto leading-normal text-left select-all">
+                            {finalCmd}
+                        </pre>
+                    </div>
+
+                    <div className="text-[8px] text-slate-400 leading-tight flex items-center gap-1 select-none">
+                        <AlertTriangle size={10} className="text-amber-500 shrink-0" />
+                        <span>Needs your explicit approval before running.</span>
+                    </div>
+
+                    <div className="flex gap-1.5 justify-end">
+                        <button
+                            onClick={() => {
+                                navigator.clipboard.writeText(finalCmd);
+                                alert('Copied!');
+                            }}
+                            className="px-2 py-0.5 rounded bg-[#113243] hover:bg-[#1a445b] text-slate-200 border-none cursor-pointer text-[8px] uppercase font-bold flex items-center gap-1 transition-all"
+                        >
+                            <Copy size={9} />
+                            <span>Copy</span>
+                        </button>
+                        <button
+                            onClick={handleRun}
+                            className="px-2.5 py-0.5 rounded bg-[#00b857] hover:bg-[#00a34c] text-white border-none cursor-pointer text-[8px] uppercase font-bold flex items-center gap-1 transition-all shadow shadow-[#00b857]/20"
+                        >
+                            <Play size={9} />
+                            <span>Approve & Run</span>
+                        </button>
+                    </div>
+                </div>
+            )}
         </div>
-    < div className = "flex gap-1 justify-end" >
-        <button
-              onClick={
-    () => {
-        navigator.clipboard.writeText(finalCmd);
-        alert('Copied!');
-    }
-}
-className = "px-1.5 py-0.5 rounded bg-[#113243] hover:bg-[#1a445b] text-slate-200 border-none cursor-pointer text-[8px] uppercase font-bold"
-    >
-    Copy
-    </button>
-    < button
-onClick = { handleRun }
-className = "px-2 py-0.5 rounded bg-[#00b857] hover:bg-[#00a34c] text-white border-none cursor-pointer text-[8px] uppercase font-bold shadow shadow-[#00b857]/20"
-    >
-    Approve & Run
-    </button>
-    </div>
-    </div>
-      )}
-</div>
-  );
+    );
 };
 
 export function SshTerminalPanel() {
