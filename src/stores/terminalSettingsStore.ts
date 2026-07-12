@@ -110,6 +110,8 @@ export interface TerminalSettings {
   encoding: string;
   webgl: boolean;
   imageAddon: boolean;
+  copyOnSelect: boolean;
+  classicRightClickPaste: boolean;
 }
 
 interface TerminalSettingsState {
@@ -131,6 +133,8 @@ const DEFAULT_SETTINGS: TerminalSettings = {
   encoding: 'utf-8',
   webgl: true,
   imageAddon: true,
+  copyOnSelect: true,
+  classicRightClickPaste: true,
 };
 
 export const useTerminalSettingsStore = create<TerminalSettingsState>((set, get) => ({
@@ -155,6 +159,8 @@ export const useTerminalSettingsStore = create<TerminalSettingsState>((set, get)
       const encoding = await getSetting('terminal_encoding');
       const webgl = await getSetting('terminal_webgl');
       const imageAddon = await getSetting('terminal_image_addon');
+      const copyOnSelect = await getSetting('terminal_copy_on_select');
+      const classicRightClick = await getSetting('terminal_classic_right_click_paste');
 
       set((state) => ({
         settings: {
@@ -169,6 +175,8 @@ export const useTerminalSettingsStore = create<TerminalSettingsState>((set, get)
           encoding: encoding || state.settings.encoding,
           webgl: webgl ? webgl === 'true' : state.settings.webgl,
           imageAddon: imageAddon ? imageAddon === 'true' : state.settings.imageAddon,
+          copyOnSelect: copyOnSelect ? copyOnSelect === 'true' : state.settings.copyOnSelect,
+          classicRightClickPaste: classicRightClick ? classicRightClick === 'true' : state.settings.classicRightClickPaste,
         },
       }));
     } catch (e) {
@@ -190,6 +198,8 @@ export const useTerminalSettingsStore = create<TerminalSettingsState>((set, get)
       await saveSetting('terminal_encoding', s.encoding);
       await saveSetting('terminal_webgl', String(s.webgl));
       await saveSetting('terminal_image_addon', String(s.imageAddon));
+      await saveSetting('terminal_copy_on_select', String(s.copyOnSelect));
+      await saveSetting('terminal_classic_right_click_paste', String(s.classicRightClickPaste));
     } catch (e) {
       console.error('Failed to save terminal settings:', e);
     }

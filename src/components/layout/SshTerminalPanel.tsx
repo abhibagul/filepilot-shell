@@ -5527,6 +5527,13 @@ useEffect(() => {
 const [showSearch, setShowSearch] = useState<Record<string, boolean>>({});
 const [searchQuery, setSearchQuery] = useState<Record<string, string>>({});
 
+// Broadcast typing to splits (by tab ID)
+const [broadcastTabs, setBroadcastTabs] = useState<Record<string, boolean>>({});
+const broadcastTabsRef = useRef<Record<string, boolean>>({});
+useEffect(() => {
+    broadcastTabsRef.current = broadcastTabs;
+}, [broadcastTabs]);
+
 const isAnyPopupOpen = showCollabModal || showAddTunnelForm || showSettings || showHistoryPalette || Object.values(showSearch).some(Boolean) || !!activeCommentInput || !!activeCommentCardId;
 
 // Drag feedback states for reordering splits
@@ -6375,10 +6382,13 @@ const handleToggleMaximizePane = (paneId: string) => {
         term.onSelectionChange(() => {
             const activeTab = tabsRef.current.find((t) => t.id === activeTabIdRef.current);
             const isCollab = activeTab && (activeTab.isCollabHost || activeTab.isCollabGuest);
+            const activeTermSettings = useTerminalSettingsStore.getState().settings;
 
             if (term.hasSelection()) {
-                const selectedText = term.getSelection();
-                navigator.clipboard.writeText(selectedText).catch(() => { });
+                if (activeTermSettings.copyOnSelect) {
+                    const selectedText = term.getSelection();
+                    navigator.clipboard.writeText(selectedText).catch(() => { });
+                }
 
                 if (isCollab) {
                     const sel = term.getSelectionPosition();
@@ -6452,6 +6462,44 @@ const handleToggleMaximizePane = (paneId: string) => {
         }
 
         term.attachCustomKeyEventHandler((e) => {
+            // Per-Pane Zoom Hotkeys
+            if (e.ctrlKey && (e.key === '=' || e.key === '+')) {
+                e.preventDefault();
+                e.stopPropagation();
+                if (e.type === 'keydown') {
+                    const currentSize = term.options.fontSize || 12;
+                    term.options.fontSize = Math.min(36, currentSize + 1);
+                    setTimeout(() => {
+                        try { fitAddon.fit(); } catch {}
+                    }, 50);
+                }
+                return false;
+            }
+            if (e.ctrlKey && e.key === '-') {
+                e.preventDefault();
+                e.stopPropagation();
+                if (e.type === 'keydown') {
+                    const currentSize = term.options.fontSize || 12;
+                    term.options.fontSize = Math.max(6, currentSize - 1);
+                    setTimeout(() => {
+                        try { fitAddon.fit(); } catch {}
+                    }, 50);
+                }
+                return false;
+            }
+            if (e.ctrlKey && e.key === '0') {
+                e.preventDefault();
+                e.stopPropagation();
+                if (e.type === 'keydown') {
+                    const activeTermSettings = useTerminalSettingsStore.getState().settings;
+                    term.options.fontSize = activeTermSettings.fontSize || 12.5;
+                    setTimeout(() => {
+                        try { fitAddon.fit(); } catch {}
+                    }, 50);
+                }
+                return false;
+            }
+
             if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 'c') {
                 e.preventDefault();
                 e.stopPropagation();
@@ -6816,7 +6864,15 @@ const handleToggleMaximizePane = (paneId: string) => {
                 term.onData((data) => {
                     if (isInputsLockedRef.current) return;
                     const encoding = tab.options?.encoding || activeTermSettings.encoding || 'utf-8';
-                    invoke('write_ssh_input_str', { tabId: paneId, text: data, encoding }).catch(() => { });
+                    const activeTab = tabsRef.current.find((t) => t.id === activeTabIdRef.current);
+                    const isBroadcast = activeTab && broadcastTabsRef.current[activeTab.id];
+                    if (isBroadcast && activeTab.panes && activeTab.panes.length > 1) {
+                        for (const pId of activeTab.panes) {
+                            invoke('write_ssh_input_str', { tabId: pId, text: data, encoding }).catch(() => { });
+                        }
+                    } else {
+                        invoke('write_ssh_input_str', { tabId: paneId, text: data, encoding }).catch(() => { });
+                    }
                     reportCursorPosition(paneId, term);
                 });
 
@@ -6914,7 +6970,15 @@ const handleToggleMaximizePane = (paneId: string) => {
                     // Redirect keyboard inputs to PTY
                     term.onData((data) => {
                         const encoding = tab.options?.encoding || activeTermSettings.encoding || 'utf-8';
-                        invoke('write_ssh_input_str', { tabId: paneId, text: data, encoding }).catch(() => { });
+                        const activeTab = tabsRef.current.find((t) => t.id === activeTabIdRef.current);
+                        const isBroadcast = activeTab && broadcastTabsRef.current[activeTab.id];
+                        if (isBroadcast && activeTab.panes && activeTab.panes.length > 1) {
+                            for (const pId of activeTab.panes) {
+                                invoke('write_ssh_input_str', { tabId: pId, text: data, encoding }).catch(() => { });
+                            }
+                        } else {
+                            invoke('write_ssh_input_str', { tabId: paneId, text: data, encoding }).catch(() => { });
+                        }
                     });
 
                     // Resize PTY
@@ -7140,7 +7204,15 @@ const handleToggleMaximizePane = (paneId: string) => {
                     }
 
                     const encoding = tab.options?.encoding || activeTermSettings.encoding || 'utf-8';
-                    invoke('write_ssh_input_str', { tabId: paneId, text: data, encoding }).catch(() => { });
+                    const activeTab = tabsRef.current.find((t) => t.id === activeTabIdRef.current);
+                    const isBroadcast = activeTab && broadcastTabsRef.current[activeTab.id];
+                    if (isBroadcast && activeTab.panes && activeTab.panes.length > 1) {
+                        for (const pId of activeTab.panes) {
+                            invoke('write_ssh_input_str', { tabId: pId, text: data, encoding }).catch(() => { });
+                        }
+                    } else {
+                        invoke('write_ssh_input_str', { tabId: paneId, text: data, encoding }).catch(() => { });
+                    }
                 });
 
                 // Resize PTY
@@ -7292,6 +7364,9 @@ const handleToggleMaximizePane = (paneId: string) => {
             }
 
             if (!clickedInsideTerminal) return; // Only capture right clicks inside terminal viewports
+
+            const activeTermSettings = useTerminalSettingsStore.getState().settings;
+            if (!activeTermSettings.classicRightClickPaste) return; // Open browser context menu
 
             e.preventDefault();
             try {
@@ -9137,6 +9212,24 @@ title = { isRecording[paneId]? "Stop recording terminal session" : "Record termi
     <span className={ `w-1.5 h-1.5 rounded-full shrink-0 ${isRecording[paneId] ? 'bg-red-500 animate-pulse' : 'bg-slate-400'}` } />
 { isRecording[paneId] ? 'STOP' : 'REC' }
 </button>
+
+                    {/* Broadcast/Synchronize Panes button */}
+                    {activeTab && activeTab.panes && activeTab.panes.length > 1 && (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                              e.stopPropagation();
+                              setBroadcastTabs((prev) => ({ ...prev, [activeTab.id]: !prev[activeTab.id] }));
+                          }}
+                          className={`p-1 hover:bg-slate-800/60 rounded cursor-pointer transition-colors flex items-center justify-center border-none bg-transparent ${broadcastTabs[activeTab.id]
+                              ? 'text-[#00b857] hover:text-emerald-300'
+                              : 'text-slate-500 hover:text-slate-200'
+                          }`}
+                          title={broadcastTabs[activeTab.id] ? "Synchronize Panes: ACTIVE (Typing mirrors to all split panes)" : "Synchronize Panes: INACTIVE (Click to mirror typing to all split panes)"}
+                        >
+                          <Radio size={10} className={broadcastTabs[activeTab.id] ? 'animate-pulse' : ''} />
+                        </button>
+                    )}
 
 {/* Replay Player Button */ }
 {

@@ -194,6 +194,8 @@ export function SettingsModal({ onClose, initialTab }: SettingsModalProps) {
   const [terminalEncoding, setTerminalEncoding] = useState(terminalStore.settings.encoding || 'utf-8');
   const [terminalWebgl, setTerminalWebgl] = useState(terminalStore.settings.webgl !== false);
   const [terminalImageAddon, setTerminalImageAddon] = useState(terminalStore.settings.imageAddon !== false);
+  const [terminalCopyOnSelect, setTerminalCopyOnSelect] = useState(terminalStore.settings.copyOnSelect !== false);
+  const [terminalClassicRightClick, setTerminalClassicRightClick] = useState(terminalStore.settings.classicRightClickPaste !== false);
   
   // Shortcuts customizer states
   const shortcutStore = useShortcutStore();
@@ -281,6 +283,8 @@ export function SettingsModal({ onClose, initialTab }: SettingsModalProps) {
       setTerminalEncoding(s.encoding || 'utf-8');
       setTerminalWebgl(s.webgl !== false);
       setTerminalImageAddon(s.imageAddon !== false);
+      setTerminalCopyOnSelect(s.copyOnSelect !== false);
+      setTerminalClassicRightClick(s.classicRightClickPaste !== false);
     } else if (activeTab === 'shortcuts') {
       setLocalShortcuts(useShortcutStore.getState().shortcuts);
       setRecordingAction(null);
@@ -304,6 +308,8 @@ export function SettingsModal({ onClose, initialTab }: SettingsModalProps) {
         encoding: terminalEncoding,
         webgl: terminalWebgl,
         imageAddon: terminalImageAddon,
+        copyOnSelect: terminalCopyOnSelect,
+        classicRightClickPaste: terminalClassicRightClick,
       });
       await useTerminalSettingsStore.getState().saveSettings();
       setSuccess('Terminal customization settings saved successfully.');
@@ -1152,6 +1158,52 @@ export function SettingsModal({ onClose, initialTab }: SettingsModalProps) {
                           <span
                             className={`pointer-events-none inline-block h-4 w-4 transform rounded-full bg-white shadow ring-0 transition duration-200 ease-in-out ${
                               terminalImageAddon ? 'translate-x-4' : 'translate-x-0'
+                            }`}
+                          />
+                        </button>
+                      </div>
+
+                      {/* Copy on Selection */}
+                      <div className="flex items-center justify-between">
+                        <div className="space-y-0.5">
+                          <span className="font-extrabold text-slate-100 text-xs">Copy on Select</span>
+                          <span className="text-[10px] text-slate-400 block leading-normal">
+                            Automatically copy highlighted text to the system clipboard on selection.
+                          </span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setTerminalCopyOnSelect(!terminalCopyOnSelect)}
+                          className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${
+                            terminalCopyOnSelect ? 'bg-[#00b857]' : 'bg-slate-800'
+                          }`}
+                        >
+                          <span
+                            className={`pointer-events-none inline-block h-4 w-4 transform rounded-full bg-white shadow ring-0 transition duration-200 ease-in-out ${
+                              terminalCopyOnSelect ? 'translate-x-4' : 'translate-x-0'
+                            }`}
+                          />
+                        </button>
+                      </div>
+
+                      {/* Right-Click Classic Paste */}
+                      <div className="flex items-center justify-between">
+                        <div className="space-y-0.5">
+                          <span className="font-extrabold text-slate-100 text-xs">Classic Right-Click Copy/Paste</span>
+                          <span className="text-[10px] text-slate-400 block leading-normal">
+                            Right-click copies selection, or pastes clipboard if no text is selected (PuTTY style).
+                          </span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setTerminalClassicRightClick(!terminalClassicRightClick)}
+                          className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${
+                            terminalClassicRightClick ? 'bg-[#00b857]' : 'bg-slate-800'
+                          }`}
+                        >
+                          <span
+                            className={`pointer-events-none inline-block h-4 w-4 transform rounded-full bg-white shadow ring-0 transition duration-200 ease-in-out ${
+                              terminalClassicRightClick ? 'translate-x-4' : 'translate-x-0'
                             }`}
                           />
                         </button>
