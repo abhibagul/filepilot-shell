@@ -342,7 +342,7 @@ await FilePilotAPI.saveSetting("endpoint_url", "https://newapi.internal");`}
   render: (container) => {
     // container is a raw HTML element div
     container.innerHTML = \`
-      <div style="padding: 16px; font-family: sans-serif; color: #1e293b;">
+      <div style="padding: 16px; font-family: 'Outfit', 'Inter', 'Segoe UI', system-ui, -apple-system, sans-serif; color: #1e293b;">
         <h4 style="margin: 0 0 8px 0; font-size: 14px;">Active Vault Connection</h4>
         <div style="background: #f1f5f9; padding: 12px; border-radius: 8px;">
           Files Count: <strong id="file-counter">12</strong>
@@ -535,7 +535,7 @@ FilePilotAPI.registerPanel("stats-panel", {
   icon: "Shield",
   render: (container) => {
     container.innerHTML = \`
-      <div style="padding: 16px; font-family: sans-serif; color: #1e293b;">
+      <div style="padding: 16px; font-family: 'Outfit', 'Inter', 'Segoe UI', system-ui, -apple-system, sans-serif; color: #1e293b;">
         <h4 style="margin:0 0 6px 0; font-size:13px;">API Status Overview</h4>
         <p style="margin:0; font-size:11px; color:#64748b;">All endpoints operating normally</p>
       </div>

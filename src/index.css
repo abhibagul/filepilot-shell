@@ -4,6 +4,9 @@
 /* ── FilePilot Design System ───────────────────────────────────────── */
 
 @theme {
+  --font-sans: 'Outfit', 'Inter', 'Segoe UI', system-ui, -apple-system, sans-serif;
+  --font-mono: 'Fira Code', 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+
   /* Brand palette: Forest Green primary */
   --color-brand-50: #f0fdf4;
   --color-brand-100: #dcfce7;
@@ -83,11 +86,11 @@
 }
 
 input, button, select, textarea {
-  font-family: inherit;
+  font-family: var(--font-sans);
 }
 
 pre, code, kbd, .font-mono {
-  font-family: 'Fira Code', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace !important;
+  font-family: var(--font-mono) !important;
 }
 
 html, body, #root {
@@ -98,7 +101,7 @@ html, body, #root {
 }
 
 body {
-  font-family: 'Outfit', 'Inter', 'Segoe UI', system-ui, -apple-system, sans-serif;
+  font-family: var(--font-sans);
   background: var(--color-surface-0);
   color: var(--color-text-primary);
   -webkit-font-smoothing: antialiased;

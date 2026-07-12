@@ -243,7 +243,7 @@ FilePilotAPI.registerPanel("vault-stats", {
       const dirCount = Object.keys(mockDb).length;
       
       container.innerHTML = `
-        <div style="padding: 16px; font-family: sans-serif; color: #1e293b; text-align: left; display: flex; flex-col; gap: 16px;">
+        <div style="padding: 16px; font-family: 'Outfit', 'Inter', 'Segoe UI', system-ui, -apple-system, sans-serif; color: #1e293b; text-align: left; display: flex; flex-col; gap: 16px;">
           <div style="background: linear-gradient(135deg, #1e293b, #0f172a); color: white; padding: 16px; border-radius: 12px; box-shadow: 0 4px 12px rgba(0,0,0,0.1);">
             <h4 style="margin: 0 0 4px 0; font-size: 11px; text-transform: uppercase; tracking: 0.05em; color: #94a3b8;">Active Extension</h4>
             <h3 style="margin: 0; font-size: 18px; font-weight: bold; display: flex; align-items: center; gap: 6px;">
