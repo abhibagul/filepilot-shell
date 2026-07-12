@@ -1,0 +1,1278 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>FilePilot Shell — Premium Multi-Tab Terminal Emulator</title>
+  
+  <!-- SEO Meta Tags -->
+  <meta name="description" content="FilePilot Shell is a state-of-the-art terminal emulator featuring local shell execution, secure SSH connections, Nerd Font ligatures, stream-safe CJK unicode, and real-time syncing.">
+  <meta name="keywords" content="terminal emulator, ssh client, local shell, tauri, rust, nerd fonts, xterm.js">
+  
+  <!-- Google Fonts -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;600;800&family=JetBrains+Mono:wght@400;700&display=swap" rel="stylesheet">
+  
+  <!-- Lucide Icons -->
+  <script src="https://unpkg.com/lucide@latest"></script>
+
+  <style>
+    /* DESIGN SYSTEM & VARIABLES */
+    :root {
+      --bg-dark: #02070e;
+      --bg-surface: #040e16;
+      --bg-surface-elevated: #081724;
+      --border-color: rgba(255, 255, 255, 0.08);
+      --border-glowing: rgba(0, 184, 87, 0.35);
+      
+      --text-primary: #f1f5f9;
+      --text-secondary: #94a3b8;
+      --text-muted: #64748b;
+      
+      --brand-green: #00b857;
+      --brand-green-glow: rgba(0, 184, 87, 0.25);
+      --brand-cyan: #06b6d4;
+      --brand-cyan-glow: rgba(6, 182, 212, 0.25);
+      --brand-amber: #f59e0b;
+      
+      --transition-fast: 0.15s ease;
+      --transition-smooth: 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+    }
+
+    /* GLOBAL STYLES */
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html {
+      scroll-behavior: smooth;
+    }
+
+    body {
+      background-color: var(--bg-dark);
+      color: var(--text-primary);
+      font-family: 'Outfit', sans-serif;
+      overflow-x: hidden;
+      line-height: 1.6;
+    }
+
+    /* TYPOGRAPHY */
+    h1, h2, h3, h4 {
+      font-weight: 800;
+      letter-spacing: -0.02em;
+    }
+
+    .gradient-text {
+      background: linear-gradient(135deg, #ffffff 10%, var(--brand-green) 50%, var(--brand-cyan) 100%);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+    }
+
+    /* BACKGROUND DECORATIONS */
+    .grid-overlay {
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 100vh;
+      background-image: 
+        linear-gradient(rgba(255,255,255,0.007) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(255,255,255,0.007) 1px, transparent 1px);
+      background-size: 40px 40px;
+      pointer-events: none;
+      z-index: 1;
+    }
+
+    .ambient-glow-1 {
+      position: absolute;
+      top: -200px;
+      right: -200px;
+      width: 600px;
+      height: 600px;
+      background: radial-gradient(circle, var(--brand-green-glow) 0%, transparent 70%);
+      filter: blur(80px);
+      pointer-events: none;
+      z-index: 0;
+    }
+
+    .ambient-glow-2 {
+      position: absolute;
+      top: 40%;
+      left: -300px;
+      width: 700px;
+      height: 700px;
+      background: radial-gradient(circle, var(--brand-cyan-glow) 0%, transparent 70%);
+      filter: blur(100px);
+      pointer-events: none;
+      z-index: 0;
+    }
+
+    /* NAVBAR */
+    header {
+      position: fixed;
+      top: 0;
+      width: 100%;
+      backdrop-filter: blur(12px);
+      background-color: rgba(2, 7, 14, 0.75);
+      border-bottom: 1px solid var(--border-color);
+      z-index: 50;
+      padding: 1.25rem 2rem;
+      transition: var(--transition-smooth);
+    }
+
+    header.scrolled {
+      padding: 0.85rem 2rem;
+      background-color: rgba(2, 7, 14, 0.9);
+      box-shadow: 0 10px 30px rgba(0,0,0,0.5);
+    }
+
+    .nav-container {
+      max-width: 1200px;
+      margin: 0 auto;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+
+    .logo-area {
+      display: flex;
+      align-items: center;
+      gap: 0.75rem;
+      font-weight: 800;
+      font-size: 1.25rem;
+      text-decoration: none;
+      color: var(--text-primary);
+    }
+
+    .logo-area i {
+      color: var(--brand-green);
+      animation: pulse 2s infinite;
+    }
+
+    .nav-links {
+      display: flex;
+      gap: 2rem;
+      list-style: none;
+    }
+
+    .nav-links a {
+      color: var(--text-secondary);
+      text-decoration: none;
+      font-weight: 600;
+      font-size: 0.9rem;
+      transition: var(--transition-fast);
+    }
+
+    .nav-links a:hover {
+      color: var(--brand-green);
+    }
+
+    /* HERO SECTION */
+    .hero {
+      position: relative;
+      min-height: 100vh;
+      padding: 9rem 2rem 4rem 2rem;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      z-index: 10;
+    }
+
+    .hero-content {
+      max-width: 800px;
+      margin-bottom: 3.5rem;
+    }
+
+    .tagline-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.5rem;
+      background: rgba(0, 184, 87, 0.08);
+      border: 1px solid rgba(0, 184, 87, 0.25);
+      color: var(--brand-green);
+      font-size: 0.8rem;
+      font-weight: 800;
+      padding: 0.35rem 1rem;
+      border-radius: 50px;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      margin-bottom: 1.5rem;
+      box-shadow: 0 4px 12px rgba(0, 184, 87, 0.1);
+    }
+
+    .hero h1 {
+      font-size: 3.75rem;
+      line-height: 1.15;
+      margin-bottom: 1.5rem;
+    }
+
+    @media(max-width: 768px) {
+      .hero h1 { font-size: 2.5rem; }
+    }
+
+    .hero-desc {
+      font-size: 1.15rem;
+      color: var(--text-secondary);
+      max-width: 600px;
+      margin: 0 auto 2.5rem auto;
+    }
+
+    .hero-ctas {
+      display: flex;
+      gap: 1rem;
+      justify-content: center;
+    }
+
+    /* BUTTONS */
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.5rem;
+      padding: 0.75rem 1.75rem;
+      border-radius: 10px;
+      font-weight: 600;
+      font-size: 0.95rem;
+      text-decoration: none;
+      transition: var(--transition-fast);
+      cursor: pointer;
+    }
+
+    .btn-primary {
+      background-color: var(--brand-green);
+      color: #ffffff;
+      border: none;
+      box-shadow: 0 10px 20px var(--brand-green-glow);
+    }
+
+    .btn-primary:hover {
+      background-color: #00a04b;
+      transform: translateY(-2px);
+      box-shadow: 0 15px 25px rgba(0, 184, 87, 0.4);
+    }
+
+    .btn-secondary {
+      background-color: var(--bg-surface-elevated);
+      color: var(--text-primary);
+      border: 1px solid var(--border-color);
+    }
+
+    .btn-secondary:hover {
+      border-color: var(--brand-green);
+      transform: translateY(-2px);
+      background-color: rgba(8, 23, 36, 0.8);
+    }
+
+    /* INTERACTIVE TERMINAL SIMULATOR */
+    .terminal-container-wrapper {
+      width: 100%;
+      max-width: 960px;
+      display: flex;
+      flex-direction: column;
+      gap: 1.25rem;
+    }
+
+    .terminal-preset-pills {
+      display: flex;
+      gap: 0.6rem;
+      justify-content: center;
+      flex-wrap: wrap;
+    }
+
+    .preset-pill {
+      background-color: var(--bg-surface);
+      border: 1px solid var(--border-color);
+      color: var(--text-secondary);
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 0.75rem;
+      padding: 0.45rem 1rem;
+      border-radius: 8px;
+      cursor: pointer;
+      transition: var(--transition-fast);
+      display: flex;
+      align-items: center;
+      gap: 0.35rem;
+    }
+
+    .preset-pill:hover {
+      border-color: var(--brand-green);
+      color: var(--brand-green);
+      background-color: rgba(0, 184, 87, 0.03);
+    }
+
+    .terminal-showcase {
+      width: 100%;
+      background: var(--bg-surface);
+      border: 1px solid var(--border-color);
+      border-radius: 12px;
+      box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.7);
+      overflow: hidden;
+      text-align: left;
+      transition: var(--transition-smooth);
+    }
+
+    .terminal-showcase.focused {
+      border-color: var(--border-glowing);
+      box-shadow: 0 30px 60px -12px rgba(0, 184, 87, 0.18);
+    }
+
+    .term-header {
+      background-color: #00121a;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+      padding: 0.75rem 1rem;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      user-select: none;
+    }
+
+    .term-dots {
+      display: flex;
+      gap: 0.35rem;
+    }
+
+    .term-dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+    }
+    .dot-red { background-color: #ef4444; }
+    .dot-yellow { background-color: #eab308; }
+    .dot-green { background-color: #22c55e; }
+
+    .term-tabs {
+      display: flex;
+      gap: 0.25rem;
+      margin-left: 1.5rem;
+      flex: 1;
+    }
+
+    .term-tab {
+      background-color: #000c12;
+      border: 1px solid rgba(255, 255, 255, 0.03);
+      padding: 0.35rem 0.75rem;
+      border-radius: 6px;
+      font-size: 0.75rem;
+      font-weight: 600;
+      color: var(--text-secondary);
+      display: flex;
+      align-items: center;
+      gap: 0.35rem;
+    }
+
+    .term-tab.active {
+      background-color: #001e2b;
+      border-color: var(--border-glowing);
+      color: var(--brand-green);
+    }
+
+    .term-tab i {
+      font-size: 0.65rem;
+    }
+
+    .term-body {
+      padding: 1.5rem;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 0.85rem;
+      color: #cbd5e1;
+      min-height: 300px;
+      background-color: #00141d;
+      overflow-y: auto;
+    }
+
+    .term-log-line {
+      margin-bottom: 0.35rem;
+      word-break: break-all;
+    }
+
+    .term-prompt {
+      color: var(--brand-green);
+    }
+
+    .term-input {
+      color: var(--text-primary);
+    }
+
+    .cursor-caret {
+      display: inline-block;
+      width: 8px;
+      height: 15px;
+      background-color: var(--brand-green);
+      margin-left: 2px;
+      animation: blink 1s step-end infinite;
+      vertical-align: middle;
+    }
+
+    /* FEATURES GRID */
+    .features-section {
+      max-width: 1200px;
+      margin: 0 auto;
+      padding: 8rem 2rem;
+      text-align: center;
+      z-index: 10;
+      position: relative;
+    }
+
+    .section-title {
+      font-size: 2.75rem;
+      margin-bottom: 1rem;
+    }
+
+    .section-desc {
+      color: var(--text-secondary);
+      max-width: 600px;
+      margin: 0 auto 4rem auto;
+      font-size: 1.05rem;
+    }
+
+    .features-grid {
+      display: grid;
+      grid-template-cols: repeat(auto-fit, minmax(320px, 1fr));
+      gap: 1.5rem;
+    }
+
+    .feature-card {
+      background: var(--bg-surface);
+      border: 1px solid var(--border-color);
+      border-radius: 16px;
+      padding: 2.25rem 2rem;
+      text-align: left;
+      transition: var(--transition-smooth);
+      position: relative;
+      overflow: hidden;
+    }
+
+    .feature-card::before {
+      content: '';
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 4px;
+      background: linear-gradient(90deg, var(--brand-green), var(--brand-cyan));
+      opacity: 0;
+      transition: var(--transition-fast);
+    }
+
+    .feature-card:hover {
+      transform: translateY(-5px);
+      border-color: rgba(255, 255, 255, 0.15);
+      box-shadow: 0 20px 40px rgba(0, 0, 0, 0.4);
+    }
+
+    .feature-card:hover::before {
+      opacity: 1;
+    }
+
+    .feature-icon-wrapper {
+      width: 42px;
+      height: 42px;
+      border-radius: 10px;
+      background-color: var(--bg-surface-elevated);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: var(--brand-green);
+      margin-bottom: 1.5rem;
+      border: 1px solid rgba(255, 255, 255, 0.05);
+    }
+
+    .feature-card:hover .feature-icon-wrapper {
+      color: #ffffff;
+      background-color: var(--brand-green);
+    }
+
+    .feature-card h3 {
+      font-size: 1.15rem;
+      margin-bottom: 0.75rem;
+      color: var(--text-primary);
+    }
+
+    .feature-card p {
+      font-size: 0.9rem;
+      color: var(--text-secondary);
+      line-height: 1.55;
+    }
+
+    /* INTERACTIVE DETAIL TABS */
+    .details-section {
+      background-color: #000c12;
+      border-top: 1px solid var(--border-color);
+      border-bottom: 1px solid var(--border-color);
+      padding: 8rem 2rem;
+      position: relative;
+    }
+
+    .details-container {
+      max-width: 1200px;
+      margin: 0 auto;
+      display: grid;
+      grid-template-cols: 1fr;
+      gap: 4rem;
+    }
+
+    @media(min-width: 992px) {
+      .details-container {
+        grid-template-cols: 350px 1fr;
+      }
+    }
+
+    .details-nav {
+      display: flex;
+      flex-direction: column;
+      gap: 0.75rem;
+      text-align: left;
+    }
+
+    .details-tab-btn {
+      background: transparent;
+      border: 1px solid transparent;
+      color: var(--text-secondary);
+      padding: 1.25rem 1.5rem;
+      border-radius: 12px;
+      text-align: left;
+      font-weight: 600;
+      font-size: 0.95rem;
+      cursor: pointer;
+      transition: var(--transition-fast);
+      display: flex;
+      align-items: center;
+      gap: 1rem;
+    }
+
+    .details-tab-btn.active {
+      background: var(--bg-surface);
+      border-color: var(--border-color);
+      color: var(--brand-green);
+      box-shadow: 0 4px 20px rgba(0,0,0,0.3);
+    }
+
+    .details-tab-btn i {
+      color: var(--text-muted);
+    }
+
+    .details-tab-btn.active i {
+      color: var(--brand-green);
+    }
+
+    .details-content-pane {
+      background: var(--bg-surface);
+      border: 1px solid var(--border-color);
+      border-radius: 16px;
+      padding: 3rem;
+      text-align: left;
+      min-height: 400px;
+      display: none;
+      animation: fade-in 0.3s ease;
+    }
+
+    .details-content-pane.active {
+      display: block;
+    }
+
+    .details-content-pane h3 {
+      font-size: 1.75rem;
+      margin-bottom: 1rem;
+      display: flex;
+      align-items: center;
+      gap: 0.75rem;
+    }
+
+    .details-content-pane p {
+      color: var(--text-secondary);
+      margin-bottom: 2rem;
+    }
+
+    .details-specs {
+      display: grid;
+      grid-template-cols: repeat(auto-fit, minmax(200px, 1fr));
+      gap: 1.5rem;
+      border-top: 1px solid rgba(255, 255, 255, 0.05);
+      padding-top: 2rem;
+    }
+
+    .spec-item h4 {
+      font-size: 0.75rem;
+      text-transform: uppercase;
+      color: var(--text-muted);
+      letter-spacing: 0.05em;
+      margin-bottom: 0.25rem;
+    }
+
+    .spec-item p {
+      color: var(--brand-cyan);
+      font-weight: 600;
+      font-size: 0.95rem;
+      margin-bottom: 0;
+    }
+
+    /* FAQ ACCORDION SECTION */
+    .faq-section {
+      max-width: 800px;
+      margin: 0 auto;
+      padding: 8rem 2rem;
+      text-align: center;
+    }
+
+    .faq-list {
+      text-align: left;
+      margin-top: 3rem;
+      space-y: 1rem;
+    }
+
+    .faq-item {
+      background-color: var(--bg-surface);
+      border: 1px solid var(--border-color);
+      border-radius: 12px;
+      margin-bottom: 1rem;
+      overflow: hidden;
+      transition: var(--transition-smooth);
+    }
+
+    .faq-trigger {
+      width: 100%;
+      background: transparent;
+      border: none;
+      padding: 1.25rem 1.5rem;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      color: var(--text-primary);
+      font-size: 1rem;
+      font-weight: 600;
+      cursor: pointer;
+      text-align: left;
+    }
+
+    .faq-trigger i {
+      color: var(--text-muted);
+      transition: var(--transition-fast);
+    }
+
+    .faq-content {
+      max-height: 0;
+      overflow: hidden;
+      padding: 0 1.5rem;
+      color: var(--text-secondary);
+      font-size: 0.9rem;
+      transition: max-height 0.3s ease, padding 0.3s ease;
+    }
+
+    .faq-item.open {
+      border-color: rgba(255, 255, 255, 0.15);
+    }
+
+    .faq-item.open .faq-trigger i {
+      transform: rotate(180deg);
+      color: var(--brand-green);
+    }
+
+    .faq-item.open .faq-content {
+      max-height: 200px;
+      padding-bottom: 1.5rem;
+    }
+
+    /* CALL-TO-ACTION (CTA) SECTION */
+    .cta-section {
+      padding: 4rem 2rem 8rem 2rem;
+      text-align: center;
+      position: relative;
+    }
+
+    .cta-card {
+      max-width: 800px;
+      margin: 0 auto;
+      background: linear-gradient(135deg, var(--bg-surface) 0%, #00121c 100%);
+      border: 1px solid var(--border-color);
+      border-radius: 24px;
+      padding: 4rem 2rem;
+      position: relative;
+      overflow: hidden;
+      box-shadow: 0 30px 60px rgba(0, 0, 0, 0.5);
+    }
+
+    .cta-card::after {
+      content: '';
+      position: absolute;
+      top: -150px;
+      left: -150px;
+      width: 300px;
+      height: 300px;
+      background: radial-gradient(circle, var(--brand-green-glow) 0%, transparent 70%);
+      filter: blur(50px);
+      pointer-events: none;
+    }
+
+    .cta-card h2 {
+      font-size: 2.25rem;
+      margin-bottom: 1rem;
+    }
+
+    .cta-card p {
+      color: var(--text-secondary);
+      max-width: 500px;
+      margin: 0 auto 2.5rem auto;
+      font-size: 1.05rem;
+    }
+
+    /* FOOTER */
+    footer {
+      border-top: 1px solid var(--border-color);
+      padding: 3rem 2rem;
+      background-color: var(--bg-dark);
+      text-align: center;
+      color: var(--text-muted);
+      font-size: 0.85rem;
+      z-index: 10;
+      position: relative;
+    }
+
+    .footer-container {
+      max-width: 1200px;
+      margin: 0 auto;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 1.5rem;
+    }
+
+    @media(min-width: 768px) {
+      .footer-container {
+        flex-direction: row;
+        justify-content: space-between;
+      }
+    }
+
+    .footer-links {
+      display: flex;
+      gap: 1.5rem;
+    }
+
+    .footer-links a {
+      color: var(--text-muted);
+      text-decoration: none;
+      transition: var(--transition-fast);
+    }
+
+    .footer-links a:hover {
+      color: var(--text-secondary);
+    }
+
+    /* KEYFRAMES & ANIMATIONS */
+    @keyframes pulse {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50% { opacity: 0.8; transform: scale(1.05); }
+    }
+
+    @keyframes blink {
+      from, to { background-color: transparent }
+      50% { background-color: var(--brand-green); }
+    }
+
+    @keyframes fade-in {
+      from { opacity: 0; transform: translateY(10px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+  </style>
+</head>
+<body>
+
+  <!-- Background Overlays -->
+  <div class="grid-overlay"></div>
+  <div class="ambient-glow-1"></div>
+  <div class="ambient-glow-2"></div>
+
+  <!-- Header / Navigation -->
+  <header id="main-header">
+    <div class="nav-container">
+      <a href="#" class="logo-area">
+        <i data-lucide="terminal"></i>
+        <span>FilePilot Shell</span>
+      </a>
+      <nav>
+        <ul class="nav-links">
+          <li><a href="#features">Features</a></li>
+          <li><a href="#details">Specs</a></li>
+          <li><a href="#faq">FAQ</a></li>
+          <li><a href="#download">Download</a></li>
+        </ul>
+      </nav>
+    </div>
+  </header>
+
+  <!-- Hero Section -->
+  <section class="hero">
+    <div class="hero-content">
+      <div class="tagline-badge">
+        <i data-lucide="sparkles" style="width: 12px; height: 12px;"></i>
+        <span>Built for Developers</span>
+      </div>
+      <h1>Accelerate Your Shell Workflow with <span class="gradient-text">FilePilot</span></h1>
+      <p class="hero-desc">
+        A premium, lightning-fast multi-tab terminal emulator. Run local shells and manage stateful SSH connections with beautiful fonts, Nerd ligatures, and built-in automation.
+      </p>
+      <div class="hero-ctas">
+        <a href="#download" class="btn btn-primary">
+          <span>Get FilePilot Free</span>
+          <i data-lucide="arrow-right"></i>
+        </a>
+        <a href="#features" class="btn btn-secondary">Explore Features</a>
+      </div>
+    </div>
+
+    <!-- Interactive Terminal Showcase -->
+    <div class="terminal-container-wrapper">
+      <div class="terminal-preset-pills">
+        <button class="preset-pill" onclick="simulateCommand('ssh prod-db')">
+          <i data-lucide="shield"></i>
+          <span>ssh prod-db</span>
+        </button>
+        <button class="preset-pill" onclick="simulateCommand('sync --status')">
+          <i data-lucide="refresh-cw"></i>
+          <span>sync --status</span>
+        </button>
+        <button class="preset-pill" onclick="simulateCommand('sysinfo')">
+          <i data-lucide="cpu"></i>
+          <span>sysinfo</span>
+        </button>
+        <button class="preset-pill" onclick="simulateCommand('clear')">
+          <i data-lucide="trash-2"></i>
+          <span>clear</span>
+        </button>
+      </div>
+
+      <div class="terminal-showcase" id="terminal-screen">
+        <div class="term-header">
+          <div class="term-dots">
+            <div class="term-dot dot-red"></div>
+            <div class="term-dot dot-yellow"></div>
+            <div class="term-dot dot-green"></div>
+          </div>
+          <div class="term-tabs">
+            <div class="term-tab active" id="tab-title">
+              <i data-lucide="terminal"></i>
+              <span>Local Shell (PowerShell)</span>
+            </div>
+          </div>
+          <i data-lucide="maximize-2" style="width: 12px; height: 12px; color: var(--text-muted);"></i>
+        </div>
+        <div class="term-body" id="terminal-content">
+          <div class="term-log-line" style="color: var(--brand-cyan);">FilePilot Shell v0.1.1 — Session Started</div>
+          <div class="term-log-line" style="color: var(--text-muted);">Type/Click presets above to run commands. Font: JetBrains Mono Nerd Font.</div>
+          <div class="term-log-line">
+            <span class="term-prompt">PS D:\projects\filepilot-shell&gt;</span>
+            <span class="term-input" id="current-input"></span><span class="cursor-caret"></span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Features Section -->
+  <section class="features-section" id="features">
+    <h2 class="section-title">Designed for Visual & Operational Excellence</h2>
+    <p class="section-desc">
+      Every detail of FilePilot Shell is tuned for high-performance terminal workflows, combining state-of-the-art font support with advanced connectivity features.
+    </p>
+
+    <div class="features-grid">
+      <!-- Feature 1 -->
+      <div class="feature-card">
+        <div class="feature-icon-wrapper">
+          <i data-lucide="shield-check"></i>
+        </div>
+        <h3>E2EE Sync Manager</h3>
+        <p>
+          Organize terminal splits into custom sync groups. Inputs typed in one window automatically broadcast to all terminals in the group, backed by local Zero-Knowledge encryption.
+        </p>
+      </div>
+
+      <!-- Feature 2 -->
+      <div class="feature-card">
+        <div class="feature-icon-wrapper">
+          <i data-lucide="heading"></i>
+        </div>
+        <h3>Nerd Font Ligatures</h3>
+        <p>
+          Supports full ligature rendering for JetBrains Mono, Fira Code, and all major Nerd Fonts. Code operators merge dynamically for a premium visual reading experience.
+        </p>
+      </div>
+
+      <!-- Feature 3 -->
+      <div class="feature-card">
+        <div class="feature-icon-wrapper">
+          <i data-lucide="languages"></i>
+        </div>
+        <h3>CJK Unicode Integrity</h3>
+        <p>
+          Incorporates stream-safe buffers and persistent multibyte TextDecoders to prevent corruption when rendering CJK characters or complex non-English character sequences.
+        </p>
+      </div>
+
+      <!-- Feature 4 -->
+      <div class="feature-card">
+        <div class="feature-icon-wrapper">
+          <i data-lucide="copy"></i>
+        </div>
+        <h3>Classic Paste Protection</h3>
+        <p>
+          Automatically intercepts pasted content, handles copy-on-select clipboard events, and enforces Bracketed Paste Mode to protect you from accidentally running rogue commands.
+        </p>
+      </div>
+
+      <!-- Feature 5 -->
+      <div class="feature-card">
+        <div class="feature-icon-wrapper">
+          <i data-lucide="folder-search"></i>
+        </div>
+        <h3>Multi-Tag Profile Search</h3>
+        <p>
+          Categorize and tag your SSH profiles. The instant sidebar search allows filtering by custom tags and folder categories, automatically expanding directories as you type.
+        </p>
+      </div>
+
+      <!-- Feature 6 -->
+      <div class="feature-card">
+        <div class="feature-icon-wrapper">
+          <i data-lucide="key"></i>
+        </div>
+        <h3>Corporate Vault Integration</h3>
+        <p>
+          Securely pull shared SSH profiles directly from your company's HashiCorp Vault. Authenticate sessions on-demand without locally storing passwords or private keys.
+        </p>
+      </div>
+    </div>
+  </section>
+
+  <!-- Interactive Specs/Details Section -->
+  <section class="details-section" id="details">
+    <div class="details-container">
+      
+      <!-- Tabs Navigation -->
+      <div class="details-nav">
+        <h2 class="section-title" style="font-size: 2rem; margin-bottom: 0.5rem;">Technical Specs</h2>
+        <p style="color: var(--text-secondary); font-size: 0.9rem; margin-bottom: 1.5rem;">
+          Deep dive into the architectures and system requirements powering FilePilot Shell.
+        </p>
+        
+        <button class="details-tab-btn active" onclick="switchTab(event, 'tab-architecture')">
+          <i data-lucide="cpu"></i>
+          <span>Backend Architecture</span>
+        </button>
+        <button class="details-tab-btn" onclick="switchTab(event, 'tab-compatibility')">
+          <i data-lucide="server"></i>
+          <span>OS Compatibility</span>
+        </button>
+        <button class="details-tab-btn" onclick="switchTab(event, 'tab-security')">
+          <i data-lucide="key-round"></i>
+          <span>Security & Encryption</span>
+        </button>
+      </div>
+
+      <!-- Tabs Content -->
+      <div class="details-content">
+        
+        <!-- Tab 1: Architecture -->
+        <div id="tab-architecture" class="details-content-pane active">
+          <h3>
+            <i data-lucide="cpu" style="color: var(--brand-green);"></i>
+            <span>Tauri & Rust Engine</span>
+          </h3>
+          <p>
+            FilePilot is built on a highly optimized Tauri foundation, binding a lightning-fast Rust backend with an extensible HTML5/TypeScript frontend. By leveraging native pseudo-terminals (portable-pty), FilePilot minimizes memory footprint while delivering high-throughput raw terminal speed.
+          </p>
+          <div class="details-specs">
+            <div class="spec-item">
+              <h4>PTY Allocation</h4>
+              <p>portable-pty Rust Crate</p>
+            </div>
+            <div class="spec-item">
+              <h4>Rendering Engine</h4>
+              <p>xterm.js WebGL / Canvas</p>
+            </div>
+            <div class="spec-item">
+              <h4>Average Memory Idle</h4>
+              <p>Under 45 MB</p>
+            </div>
+          </div>
+        </div>
+
+        <!-- Tab 2: Compatibility -->
+        <div id="tab-compatibility" class="details-content-pane">
+          <h3>
+            <i data-lucide="server" style="color: var(--brand-cyan);"></i>
+            <span>Cross-Platform Native Shells</span>
+          </h3>
+          <p>
+            FilePilot is fully compatible with Windows, macOS, and Linux. It auto-detects and integrates with your host operating system's native command interpreters, executing interactive shell programs without virtual machine overhead.
+          </p>
+          <div class="details-specs">
+            <div class="spec-item">
+              <h4>Windows Interpreters</h4>
+              <p>Powershell Core, CMD, WSL</p>
+            </div>
+            <div class="spec-item">
+              <h4>macOS & Linux</h4>
+              <p>zsh, bash, sh, fish</p>
+            </div>
+            <div class="spec-item">
+              <h4>SSH Protocol</h4>
+              <p>SSH-2 (RFC 4251 compliant)</p>
+            </div>
+          </div>
+        </div>
+
+        <!-- Tab 3: Security -->
+        <div id="tab-security" class="details-content-pane">
+          <h3>
+            <i data-lucide="key-round" style="color: var(--brand-amber);"></i>
+            <span>Zero-Knowledge Identity Vaults</span>
+          </h3>
+          <p>
+            Your profiles and sync parameters are protected with client-side zero-knowledge encryption. Credentials and keys are encrypted locally using AES-256-GCM before being stored in the SQLite application database or synced to personal vaults.
+          </p>
+          <div class="details-specs">
+            <div class="spec-item">
+              <h4>Encryption Standard</h4>
+              <p>AES-256-GCM E2EE</p>
+            </div>
+            <div class="spec-item">
+              <h4>Key Derivation</h4>
+              <p>PBKDF2 with HMAC-SHA256</p>
+            </div>
+            <div class="spec-item">
+              <h4>Vault Compatibility</h4>
+              <p>HashiCorp Vault / Custom HTTP</p>
+            </div>
+          </div>
+        </div>
+
+      </div>
+    </div>
+  </section>
+
+  <!-- FAQ Section -->
+  <section class="faq-section" id="faq">
+    <h2 class="section-title" style="font-size: 2.25rem;">Frequently Asked Questions</h2>
+    <p class="section-desc">Got questions? We've got answers.</p>
+    
+    <div class="faq-list">
+      <div class="faq-item">
+        <button class="faq-trigger" onclick="toggleFaq(event)">
+          <span>What makes FilePilot Shell faster than Electron-based terminals?</span>
+          <i data-lucide="chevron-down"></i>
+        </button>
+        <div class="faq-content">
+          <p>
+            Unlike Electron applications that bundle a full Chromium browser process per window, FilePilot is built on Tauri. It leverages Rust's lightweight portable-pty for shell execution and utilizes the native operating system webview, reducing memory idle consumption to under 45 MB.
+          </p>
+        </div>
+      </div>
+
+      <div class="faq-item">
+        <button class="faq-trigger" onclick="toggleFaq(event)">
+          <span>How does the Corporate Vault integration work?</span>
+          <i data-lucide="chevron-down"></i>
+        </button>
+        <div class="faq-content">
+          <p>
+            It interfaces directly with corporate credential stores like HashiCorp Vault. The client prompts for an access token on connection, retrieves profiles and credentials dynamically over encrypted channels, and clears them from memory immediately when closed.
+          </p>
+        </div>
+      </div>
+
+      <div class="faq-item">
+        <button class="faq-trigger" onclick="toggleFaq(event)">
+          <span>Are CJK characters and Nerd Font symbols fully supported?</span>
+          <i data-lucide="chevron-down"></i>
+        </button>
+        <div class="faq-content">
+          <p>
+            Yes! By running CJK-safe TextDecoders that preserve unicode stream splits and including pre-built xterm ligature and font layers, FilePilot correctly renders powerline prompts, git branch icons, and East Asian languages without corruption.
+          </p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Download / CTA Section -->
+  <section class="cta-section" id="download">
+    <div class="cta-card">
+      <h2>Experience FilePilot Shell Today</h2>
+      <p>
+        Elevate your command line workflow with the ultimate terminal emulation experience. Zero telemetry, open extensions.
+      </p>
+      <div class="hero-ctas">
+        <a href="#" class="btn btn-primary">
+          <i data-lucide="download"></i>
+          <span>Download for Windows</span>
+        </a>
+        <a href="#" class="btn btn-secondary">
+          <i data-lucide="github"></i>
+          <span>View Source Code</span>
+        </a>
+      </div>
+    </div>
+  </section>
+
+  <!-- Footer -->
+  <footer>
+    <div class="footer-container">
+      <p>© 2026 FilePilot Team. Built with Tauri and Rust. Released under the MIT License.</p>
+      <div class="footer-links">
+        <a href="#">Privacy Policy</a>
+        <a href="#">Terms of Service</a>
+        <a href="#">Documentation</a>
+      </div>
+    </div>
+  </footer>
+
+  <!-- Scripts -->
+  <script>
+    // Initialize Lucide icons
+    lucide.createIcons();
+
+    // Scroll Navbar Effect
+    window.addEventListener('scroll', () => {
+      const header = document.getElementById('main-header');
+      if (window.scrollY > 50) {
+        header.classList.add('scrolled');
+      } else {
+        header.classList.remove('scrolled');
+      }
+    });
+
+    // Tab Switcher Logic
+    function switchTab(event, tabId) {
+      const buttons = document.querySelectorAll('.details-tab-btn');
+      buttons.forEach(btn => btn.classList.remove('active'));
+      
+      const panes = document.querySelectorAll('.details-content-pane');
+      panes.forEach(pane => pane.classList.remove('active'));
+      
+      event.currentTarget.classList.add('active');
+      document.getElementById(tabId).classList.add('active');
+    }
+
+    // FAQ Toggle
+    function toggleFaq(event) {
+      const item = event.currentTarget.parentElement;
+      const isOpen = item.classList.contains('open');
+      
+      // Close all other items
+      document.querySelectorAll('.faq-item').forEach(i => i.classList.remove('open'));
+      
+      if (!isOpen) {
+        item.classList.add('open');
+      }
+    }
+
+    // Terminal Command Simulator
+    let typingTimer = null;
+    function simulateCommand(command) {
+      const inputEl = document.getElementById('current-input');
+      const contentEl = document.getElementById('terminal-content');
+      const tabTitleEl = document.getElementById('tab-title');
+      const termScreen = document.getElementById('terminal-screen');
+      
+      // Focus terminal screen style
+      termScreen.classList.add('focused');
+      setTimeout(() => termScreen.classList.remove('focused'), 1000);
+
+      // Clear existing typing intervals
+      if (typingTimer) clearInterval(typingTimer);
+      inputEl.textContent = '';
+
+      let i = 0;
+      typingTimer = setInterval(() => {
+        if (i < command.length) {
+          inputEl.textContent += command[i];
+          i++;
+        } else {
+          clearInterval(typingTimer);
+          setTimeout(() => executeOutput(command, contentEl, tabTitleEl, inputEl), 400);
+        }
+      }, 50);
+    }
+
+    function executeOutput(command, contentEl, tabTitleEl, inputEl) {
+      const promptLine = document.createElement('div');
+      promptLine.className = 'term-log-line';
+      promptLine.innerHTML = `<span class="term-prompt">PS D:\\projects\\filepilot-shell&gt;</span> <span class="term-input">${command}</span>`;
+      
+      const outputLines = [];
+      
+      if (command === 'ssh prod-db') {
+        tabTitleEl.innerHTML = `<i data-lucide="shield"></i> <span>SSH: prod-db-node-1</span>`;
+        outputLines.push(
+          { text: 'Connecting to production database node: prod-db-node-1.corp.internal...', color: 'var(--text-secondary)' },
+          { text: 'Loading access profiles from HashiCorp Vault integration...', color: 'var(--brand-cyan)' },
+          { text: 'FilePilot Stateful PTY Console Established', color: 'var(--brand-green)', bold: true },
+          { text: 'Welcome to Ubuntu 22.04.3 LTS (GNU/Linux 5.15.0-88-generic x86_64)', color: 'var(--text-primary)' },
+          { text: 'dbadmin@prod-db-node-1:~$ ', color: 'var(--brand-cyan)', isNewPrompt: true }
+        );
+      } else if (command === 'sync --status') {
+        outputLines.push(
+          { text: 'Querying FilePilot Sync Manager active groups...', color: 'var(--text-secondary)' },
+          { text: 'Group A: 3 panes assigned [Active - Synced]', color: 'var(--brand-green)' },
+          { text: 'Group B: 0 panes assigned [Idle]', color: 'var(--text-muted)' },
+          { text: 'Sync broadcast latency: 0.12ms', color: 'var(--brand-cyan)' }
+        );
+      } else if (command === 'sysinfo') {
+        outputLines.push(
+          { text: 'OS Host: Windows 11 Build 22631', color: 'var(--text-primary)' },
+          { text: 'Active PTY Sessions: 2 (Local: 1, Remote SSH: 1)', color: 'var(--brand-cyan)' },
+          { text: 'Memory Idle Consumption: 38.4 MB (Tauri runtime)', color: 'var(--brand-green)' },
+          { text: 'Terminal Font: JetBrains Mono Nerd Font (size: 12.5)', color: 'var(--text-secondary)' }
+        );
+      } else if (command === 'clear') {
+        contentEl.innerHTML = '';
+        inputEl.textContent = '';
+        const startLine1 = document.createElement('div');
+        startLine1.className = 'term-log-line';
+        startLine1.style.color = 'var(--brand-cyan)';
+        startLine1.textContent = 'Console cleared.';
+        contentEl.appendChild(startLine1);
+        
+        const nextLine = document.createElement('div');
+        nextLine.className = 'term-log-line';
+        nextLine.innerHTML = `<span class="term-prompt">PS D:\\projects\\filepilot-shell&gt;</span> <span class="term-input" id="current-input"></span><span class="cursor-caret"></span>`;
+        contentEl.appendChild(nextLine);
+        lucide.createIcons();
+        return;
+      }
+
+      // Append command prompt line
+      contentEl.insertBefore(promptLine, contentEl.lastElementChild);
+      
+      // Append output lines
+      outputLines.forEach((line) => {
+        const lineEl = document.createElement('div');
+        lineEl.className = 'term-log-line';
+        if (line.color) lineEl.style.color = line.color;
+        if (line.bold) lineEl.style.fontWeight = 'bold';
+        
+        if (line.isNewPrompt) {
+          lineEl.innerHTML = `<span class="term-prompt">${line.text}</span><span class="term-input" id="current-input"></span><span class="cursor-caret"></span>`;
+          // Remove old caret lines
+          const oldCarets = contentEl.querySelectorAll('.cursor-caret');
+          oldCarets.forEach(c => c.remove());
+          contentEl.appendChild(lineEl);
+        } else {
+          lineEl.textContent = line.text;
+          contentEl.insertBefore(lineEl, contentEl.lastElementChild);
+        }
+      });
+
+      // Clear active typed input
+      inputEl.textContent = '';
+      lucide.createIcons();
+      contentEl.scrollTop = contentEl.scrollHeight;
+    }
+  </script>
+</body>
+</html>
