@@ -1099,6 +1099,36 @@ function autoExtractEntities(prompt: string, cmdTemplate: string): Record<string
 }
 
 
+function cleanAiSuggestedCommand(cmd: string): string {
+    let cleaned = cmd.trim();
+    
+    // 1. Remove markdown code blocks if they wrap the command
+    cleaned = cleaned.replace(/```[a-z]*\n?/gi, '');
+    cleaned = cleaned.replace(/```/g, '');
+    
+    // 2. Remove wrapping quotes (single quotes, double quotes, backticks)
+    cleaned = cleaned.replace(/^[`'"\s]+|[`'"\s]+$/g, '');
+
+    // 3. Remove leading shell prompts if the model prefixed them (e.g. "$ ls" or "bash$ ls" or "C:\> dir")
+    cleaned = cleaned.replace(/^(\$\s+|bash-\d\.\d\$\s+|bash\$\s+|>\s+|C:\\>\s+|#\s+)/i, '');
+
+    // 4. If it contains multiple lines, and the first line contains explanation/labels, try to extract the actual command.
+    const lines = cleaned.split('\n');
+    if (lines.length > 1) {
+        const firstLine = lines[0].trim().toLowerCase();
+        if (['bash', 'sh', 'shell', 'command', 'command:', 'powershell', 'ps'].includes(firstLine)) {
+            cleaned = lines.slice(1).join('\n').trim();
+        }
+    }
+    
+    // Trim again and remove wrapping quotes again in case they were inside the code block
+    cleaned = cleaned.trim();
+    cleaned = cleaned.replace(/^[`'"\s]+|[`'"\s]+$/g, '');
+
+    return cleaned;
+}
+
+
 function explainCommandFlags(cmd: string): Array<{ placeholder: string; desc: string }> {
     const explanations: Array<{ placeholder: string; desc: string }> = [];
     const commonFlags: Record<string, string> = {
@@ -1751,6 +1781,8 @@ const PaneAiAssistantComponent = ({
                 }
             }
 
+            cmdOutput = cleanAiSuggestedCommand(cmdOutput);
+
             if (localParams.length === 0 && cmdOutput) {
                 localParams = explainCommandFlags(cmdOutput);
             }
@@ -2216,6 +2248,8 @@ const CursorAiAssistantComponent = ({ paneId, isWindowsLocal, onClose }: { paneI
                     cmdOutput = suggestion.cmd;
                 }
             }
+
+            cmdOutput = cleanAiSuggestedCommand(cmdOutput);
 
             if (localParams.length === 0 && cmdOutput) {
                 localParams = explainCommandFlags(cmdOutput);
