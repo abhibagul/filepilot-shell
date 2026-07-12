@@ -131,6 +131,7 @@ pub fn run() {
             commands::plugin::plugin_close_stream,
             commands::plugin::select_and_install_plugin,
             close_splashscreen,
+            get_cli_args,
         ])
         .setup(|app| {
             let app_handle = app.handle().clone();
@@ -195,4 +196,9 @@ async fn close_splashscreen(app_handle: tauri::AppHandle) {
         let _ = main.show();
         let _ = main.set_focus();
     }
+}
+
+#[tauri::command]
+fn get_cli_args() -> Vec<String> {
+    std::env::args().collect()
 }

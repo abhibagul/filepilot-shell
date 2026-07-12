@@ -23,7 +23,62 @@ export default function App() {
     navigateLocal(defaultPath);
 
     // Load saved profiles
-    loadProfiles();
+    loadProfiles().then(async () => {
+      // Check CLI arguments for --profile or -p
+      try {
+        const { invoke } = await import('@tauri-apps/api/core');
+        const args: string[] = await invoke('get_cli_args');
+        console.log('[CLI Debug] Received system launch arguments:', args);
+        
+        let profileTarget: string | null = null;
+        for (let i = 0; i < args.length; i++) {
+          const arg = args[i];
+          if ((arg === '--profile' || arg === '-p') && i + 1 < args.length) {
+            profileTarget = args[i + 1];
+            break;
+          }
+        }
+        
+        if (profileTarget) {
+          const profiles = useConnectionStore.getState().profiles;
+          const target = profiles.find(
+            (p) => p.id === profileTarget || p.name.toLowerCase() === profileTarget!.toLowerCase()
+          );
+          
+          if (target) {
+            console.log(`[CLI Launch] Automatically connecting to profile: "${target.name}"`);
+            const termProtocol = target.options?.terminal_protocol || (['ssh', 'telnet', 'rlogin', 'raw', 'serial', 'local'].includes(target.protocol) ? target.protocol : null);
+            if (termProtocol) {
+              useConnectionStore.setState({
+                lastConnectRequest: {
+                  protocol: termProtocol as any,
+                  host: target.host,
+                  port: target.port,
+                  username: target.username,
+                  password: target.credential_id || undefined,
+                  options: target.options,
+                  requestId: crypto.randomUUID(),
+                }
+              });
+            } else {
+              // SFTP connection type
+              await useConnectionStore.getState().connect({
+                protocol: target.protocol,
+                host: target.host,
+                port: target.port,
+                username: target.username,
+                password: target.credential_id || undefined,
+                options: target.options,
+              }, target.id);
+            }
+          } else {
+            console.warn(`[CLI Launch] Saved connection profile matching "${profileTarget}" was not found.`);
+          }
+        }
+      } catch (err) {
+        console.error('[CLI Launch] Failed to process auto-connect arguments:', err);
+      }
+    });
 
     // Load custom keyboard shortcuts
     useShortcutStore.getState().loadShortcuts();

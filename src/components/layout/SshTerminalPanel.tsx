@@ -49,6 +49,7 @@ import {
     Sparkles,
     Brain,
     Copy,
+    Edit2,
     Check,
     Loader2,
     Shield,
@@ -3268,17 +3269,22 @@ export function SshTerminalPanel() {
         });
     };
 
-    // Execution Confirmation & Right-click Context Menu states
     const [confirmCommand, setConfirmCommand] = useState<string | null>(null);
     const [macroContextMenu, setMacroContextMenu] = useState<{
         x: number;
         y: number;
         macro: MacroSnippet;
     } | null>(null);
+    const [tabContextMenu, setTabContextMenu] = useState<{
+        x: number;
+        y: number;
+        tab: TerminalTab;
+    } | null>(null);
 
     useEffect(() => {
         const handleCloseMenu = () => {
             setMacroContextMenu(null);
+            setTabContextMenu(null);
         };
         window.addEventListener('click', handleCloseMenu);
         return () => window.removeEventListener('click', handleCloseMenu);
@@ -5233,6 +5239,25 @@ const handleCloseTab = (tabId: string) => {
             setActiveTabId(null);
         }
     }
+};
+
+const handleDuplicateTab = (tabToDuplicate: TerminalTab) => {
+    const newTabId = crypto.randomUUID();
+    const duplicatedTab: TerminalTab = {
+        ...tabToDuplicate,
+        id: newTabId,
+        name: tabToDuplicate.name.includes('(Copy)') ? tabToDuplicate.name : `${tabToDuplicate.name} (Copy)`,
+        connectionStatus: 'disconnected',
+        panes: [newTabId],
+        activePaneId: newTabId,
+        layout: 'single',
+        maximizedPaneId: undefined,
+        paneDirectories: undefined,
+        isCollabHost: undefined,
+        isCollabGuest: undefined,
+    };
+    setTabs((prev) => [...prev, duplicatedTab]);
+    setActiveTabId(newTabId);
 };
 
 const handleApplySettings = () => {
@@ -7482,6 +7507,16 @@ const handleToggleMaximizePane = (paneId: string) => {
                         if (tab.type === 'welcome') return;
                         setEditingTabId(tab.id);
                         setEditTabValue(tab.name);
+                    }}
+                    onContextMenu = {(e) => {
+                        if (tab.type === 'welcome' || tab.type === 'ssh-macro-editor') return;
+                        e.preventDefault();
+                        e.stopPropagation();
+                        setTabContextMenu({
+                            x: e.clientX,
+                            y: e.clientY,
+                            tab,
+                        });
                     }}
 className = {`group relative flex items-center gap-2 px-3 py-1.5 rounded-lg border transition-all duration-150 cursor-pointer ${isActive
     ? 'bg-[#001e2b] border-[#00b857]/45 text-[#00b857]'
@@ -10988,6 +11023,47 @@ className = "px-5 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-slate-950
         </div>
         </div>
       )}
+
+{/* Custom Context Menu for Terminal Tabs */}
+{
+    tabContextMenu && (
+        <div 
+          className="fixed z-50 bg-[#001721] border border-slate-800 rounded-md shadow-[0_4px_25px_rgba(0,0,0,0.5)] py-1 w-36 font-sans select-none text-[9.5px]"
+          style={{ top: tabContextMenu.y, left: tabContextMenu.x }}
+          onClick={(e) => e.stopPropagation()}
+        >
+          <button
+            onClick={() => {
+              setEditingTabId(tabContextMenu.tab.id);
+              setEditTabValue(tabContextMenu.tab.name);
+              setTabContextMenu(null);
+            }}
+            className="w-full text-left px-3 py-1.5 hover:bg-[#00b857]/15 hover:text-[#00b857] text-slate-200 border-none bg-transparent cursor-pointer transition-all flex items-center gap-1.5 font-semibold"
+          >
+            <Edit2 size={10} /> Rename Tab
+          </button>
+          <button
+            onClick={() => {
+              handleDuplicateTab(tabContextMenu.tab);
+              setTabContextMenu(null);
+            }}
+            className="w-full text-left px-3 py-1.5 hover:bg-[#00b857]/15 hover:text-[#00b857] text-slate-200 border-none bg-transparent cursor-pointer transition-all flex items-center gap-1.5 font-semibold"
+          >
+            <Copy size={10} /> Duplicate Tab
+          </button>
+          <div className="border-t border-slate-800/80 my-1" />
+          <button
+            onClick={() => {
+              handleCloseTab(tabContextMenu.tab.id);
+              setTabContextMenu(null);
+            }}
+            className="w-full text-left px-3 py-1.5 hover:bg-red-950/30 hover:text-red-400 text-slate-400 border-none bg-transparent cursor-pointer transition-all flex items-center gap-1.5 font-semibold"
+          >
+            <X size={10} /> Close Tab
+          </button>
+        </div>
+    )
+}
 
 {/* Custom Context Menu for Sidebar Macros */ }
 {
