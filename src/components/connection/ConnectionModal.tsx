@@ -1164,130 +1164,193 @@ export function ConnectionModal({ onClose }: ConnectionModalProps) {
                   <span>Advanced Security & Flags</span>
                 </div>
                 <div className="text-text-muted">
-                  {expandedSection === 'advanced' ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+                  <ChevronDown size={14} className={`transform transition-transform duration-200 ${expandedSection === 'advanced' ? '' : '-rotate-90'}`} />
                 </div>
               </button>
               
               {expandedSection === 'advanced' && (
                 <div className="p-3.5 space-y-3.5 border-t border-border animate-fade-in bg-surface-1">
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-3 select-none text-left">
-                    <label className="flex flex-col gap-0.5 cursor-pointer" title="Forward SSH Agent: Shares your local SSH key ring with the server, enabling secure Git or SSH operations from the remote machine.">
-                      <div className="flex items-center gap-2">
-                        <input
-                          type="checkbox"
-                          checked={forwardAgent}
-                          onChange={(e) => setForwardAgent(e.target.checked)}
-                          className="rounded border-border text-brand-500 focus:ring-brand-500/30"
-                        />
-                        <span className="flex items-center text-xs font-bold text-text-secondary">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 select-none text-left">
+                    
+                    {/* Forward SSH Agent */}
+                    <div className="flex items-center justify-between p-2.5 rounded-lg bg-surface-2/40 border border-border/40 hover:border-border/80 transition-all">
+                      <div className="space-y-0.5 pr-2">
+                        <span className="flex items-center text-xs font-bold text-text-primary gap-1">
                           <span>Forward SSH Agent</span>
                           <FieldHelp fieldKey="forwardAgent" onShowExplanation={setActiveExplanation} />
                         </span>
+                        <span className="text-[10px] text-text-muted block leading-normal">
+                          Shares your local SSH key ring with the remote server.
+                        </span>
                       </div>
-                      <span className="text-[10px] text-text-muted pl-6">Reuse local SSH keys on remote machine.</span>
-                    </label>
-
-                    <label className="flex flex-col gap-0.5 cursor-pointer" title="Skip Host Key Check: Skips verification of host signatures (TOFU prompts). Turn on only for local testing or troubleshooting.">
-                      <div className="flex items-center gap-2">
-                        <input
-                          type="checkbox"
-                          checked={skipHostKey}
-                          onChange={(e) => setSkipHostKey(e.target.checked)}
-                          className="rounded border-border text-brand-500 focus:ring-brand-500/30"
+                      <button
+                        type="button"
+                        onClick={() => setForwardAgent(!forwardAgent)}
+                        className={`relative inline-flex h-4.5 w-8.5 shrink-0 cursor-pointer rounded-full border border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${
+                          forwardAgent ? 'bg-brand-500' : 'bg-slate-800'
+                        }`}
+                      >
+                        <span
+                          className={`pointer-events-none inline-block h-3.5 w-3.5 transform rounded-full bg-white shadow transition duration-200 ease-in-out ${
+                            forwardAgent ? 'translate-x-4' : 'translate-x-0'
+                          }`}
                         />
-                        <span className="flex items-center text-xs font-bold text-text-secondary">
+                      </button>
+                    </div>
+
+                    {/* Skip Host Verification */}
+                    <div className="flex items-center justify-between p-2.5 rounded-lg bg-surface-2/40 border border-border/40 hover:border-border/80 transition-all">
+                      <div className="space-y-0.5 pr-2">
+                        <span className="flex items-center text-xs font-bold text-text-primary gap-1">
                           <span>Skip Host Verification</span>
                           <FieldHelp fieldKey="skipHostKey" onShowExplanation={setActiveExplanation} />
                         </span>
+                        <span className="text-[10px] text-amber-500 dark:text-amber-400 block leading-normal">
+                          Ignore host key warnings. Use only in secure environments.
+                        </span>
                       </div>
-                      <span className="text-[10px] text-amber-600 dark:text-amber-500 pl-6">Ignore server identification warnings.</span>
-                    </label>
-
-                    <label className="flex flex-col gap-0.5 cursor-pointer" title="Strong Ciphers Only: Enforces strict modern encryption policies for enterprise data safety compliance.">
-                      <div className="flex items-center gap-2">
-                        <input
-                          type="checkbox"
-                          checked={strongCiphers}
-                          onChange={(e) => setStrongCiphers(e.target.checked)}
-                          className="rounded border-border text-brand-500 focus:ring-brand-500/30"
+                      <button
+                        type="button"
+                        onClick={() => setSkipHostKey(!skipHostKey)}
+                        className={`relative inline-flex h-4.5 w-8.5 shrink-0 cursor-pointer rounded-full border border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${
+                          skipHostKey ? 'bg-brand-500' : 'bg-slate-800'
+                        }`}
+                      >
+                        <span
+                          className={`pointer-events-none inline-block h-3.5 w-3.5 transform rounded-full bg-white shadow transition duration-200 ease-in-out ${
+                            skipHostKey ? 'translate-x-4' : 'translate-x-0'
+                          }`}
                         />
-                        <span className="flex items-center text-xs font-bold text-text-secondary">
+                      </button>
+                    </div>
+
+                    {/* Strong Ciphers Only */}
+                    <div className="flex items-center justify-between p-2.5 rounded-lg bg-surface-2/40 border border-border/40 hover:border-border/80 transition-all">
+                      <div className="space-y-0.5 pr-2">
+                        <span className="flex items-center text-xs font-bold text-text-primary gap-1">
                           <span>Strong Ciphers Only</span>
                           <FieldHelp fieldKey="strongCiphers" onShowExplanation={setActiveExplanation} />
                         </span>
+                        <span className="text-[10px] text-text-muted block leading-normal">
+                          Restrict algorithms to strict cryptographic security policies.
+                        </span>
                       </div>
-                      <span className="text-[10px] text-text-muted pl-6">Restrict allowed algorithms to secure ones.</span>
-                    </label>
-
-                    <label className="flex flex-col gap-0.5 cursor-pointer" title="Enable X11 Forwarding: Allows graphical remote windows (e.g. text editors, browsers) to render on your local screen.">
-                      <div className="flex items-center gap-2">
-                        <input
-                          type="checkbox"
-                          checked={enableX11}
-                          onChange={(e) => setEnableX11(e.target.checked)}
-                          className="rounded border-border text-brand-500 focus:ring-brand-500/30"
+                      <button
+                        type="button"
+                        onClick={() => setStrongCiphers(!strongCiphers)}
+                        className={`relative inline-flex h-4.5 w-8.5 shrink-0 cursor-pointer rounded-full border border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${
+                          strongCiphers ? 'bg-brand-500' : 'bg-slate-800'
+                        }`}
+                      >
+                        <span
+                          className={`pointer-events-none inline-block h-3.5 w-3.5 transform rounded-full bg-white shadow transition duration-200 ease-in-out ${
+                            strongCiphers ? 'translate-x-4' : 'translate-x-0'
+                          }`}
                         />
-                        <span className="flex items-center text-xs font-bold text-text-secondary">
+                      </button>
+                    </div>
+
+                    {/* Enable X11 GUI */}
+                    <div className="flex items-center justify-between p-2.5 rounded-lg bg-surface-2/40 border border-border/40 hover:border-border/80 transition-all">
+                      <div className="space-y-0.5 pr-2">
+                        <span className="flex items-center text-xs font-bold text-text-primary gap-1">
                           <span>Enable X11 GUI</span>
                           <FieldHelp fieldKey="enableX11" onShowExplanation={setActiveExplanation} />
                         </span>
+                        <span className="text-[10px] text-text-muted block leading-normal">
+                          Forward window graphics to render remote GUI applications locally.
+                        </span>
                       </div>
-                      <span className="text-[10px] text-text-muted pl-6">Run remote graphic apps locally.</span>
-                    </label>
-
-                    <div className="flex flex-col gap-1 col-span-1 sm:col-span-2 border-t border-border/60 pt-2.5">
-                      <label className="flex items-center text-xs font-bold text-text-secondary uppercase tracking-wider gap-1" title="Keepalive: Sends periodic ping messages to keep connection active and prevent server idle timeouts.">
-                        <span>Keepalive Interval</span>
-                        <FieldHelp fieldKey="keepaliveInterval" onShowExplanation={setActiveExplanation} />
-                      </label>
-                      <div className="flex items-center gap-2">
-                        <input
-                          type="number"
-                          value={keepaliveInterval}
-                          onChange={(e) => setKeepaliveInterval(e.target.value)}
-                          className="w-20 px-2.5 py-1.5 bg-surface-3 border border-border hover:border-border-hover rounded-lg text-xs text-text-primary focus:outline-none focus:border-brand-500 placeholder:text-text-muted transition-all"
+                      <button
+                        type="button"
+                        onClick={() => setEnableX11(!enableX11)}
+                        className={`relative inline-flex h-4.5 w-8.5 shrink-0 cursor-pointer rounded-full border border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${
+                          enableX11 ? 'bg-brand-500' : 'bg-slate-800'
+                        }`}
+                      >
+                        <span
+                          className={`pointer-events-none inline-block h-3.5 w-3.5 transform rounded-full bg-white shadow transition duration-200 ease-in-out ${
+                            enableX11 ? 'translate-x-4' : 'translate-x-0'
+                          }`}
                         />
-                        <span className="text-xs text-text-secondary">seconds</span>
-                        <span className="text-[10px] text-text-muted ml-2">(Saves connection from dropping on inactivity)</span>
-                      </div>
+                      </button>
                     </div>
 
-                    <div className="flex flex-col gap-1 col-span-1 sm:col-span-2 border-t border-border/60 pt-2.5">
-                      <label className="flex items-center text-xs font-bold text-text-secondary uppercase tracking-wider gap-1" title="Encoding Override: Select character set decoding rule for this specific session.">
-                        <span>Character Encoding Override</span>
-                      </label>
-                      <select
-                        value={connectionEncoding}
-                        onChange={(e) => setConnectionEncoding(e.target.value)}
-                        className="w-full sm:w-64 px-2.5 py-1.5 bg-surface-3 border border-border hover:border-border-hover rounded-lg text-xs text-text-primary focus:outline-none focus:border-brand-500 font-semibold cursor-pointer transition-all"
-                      >
-                        <option value="default">Use default settings</option>
-                        <option value="utf-8">UTF-8 Unicode</option>
-                        <option value="iso-8859-1">ISO-8859-1 (Latin-1)</option>
-                        <option value="windows-1252">Windows-1252 (ANSI)</option>
-                        <option value="ibm866">CP866 (Cyrillic)</option>
-                        <option value="shift-jis">Shift-JIS (Japanese)</option>
-                        <option value="gb18030">GB18030 / GBK (Chinese)</option>
-                      </select>
+                    {/* Keepalive & Character Override Layout */}
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 col-span-1 sm:col-span-2 border-t border-border/60 pt-3.5 mt-1">
+                      {/* Keepalive Interval */}
+                      <div className="flex flex-col gap-1.5">
+                        <label className="flex items-center text-[10px] font-bold text-text-secondary uppercase tracking-wider gap-1" title="Keepalive: Sends periodic ping messages to keep connection active and prevent server idle timeouts.">
+                          <span>Keepalive Interval</span>
+                          <FieldHelp fieldKey="keepaliveInterval" onShowExplanation={setActiveExplanation} />
+                        </label>
+                        <div className="flex items-center gap-2">
+                          <input
+                            type="number"
+                            value={keepaliveInterval}
+                            onChange={(e) => setKeepaliveInterval(e.target.value)}
+                            className="w-20 px-2.5 py-1.5 bg-surface-3 border border-border hover:border-border-hover focus:border-brand-500 rounded-lg text-xs text-text-primary focus:outline-none transition-all"
+                          />
+                          <span className="text-xs text-text-secondary">seconds</span>
+                        </div>
+                        <span className="text-[9px] text-text-muted block leading-normal">
+                          Sends periodic pings to keep connection active.
+                        </span>
+                      </div>
+
+                      {/* Character Encoding Override */}
+                      <div className="flex flex-col gap-1.5">
+                        <label className="flex items-center text-[10px] font-bold text-text-secondary uppercase tracking-wider gap-1">
+                          <span>Character Encoding Override</span>
+                        </label>
+                        <select
+                          value={connectionEncoding}
+                          onChange={(e) => setConnectionEncoding(e.target.value)}
+                          className="w-full px-2.5 py-1.5 bg-surface-3 border border-border hover:border-border-hover focus:border-brand-500 rounded-lg text-xs text-text-primary focus:outline-none font-semibold cursor-pointer transition-all"
+                        >
+                          <option value="default">Use default settings</option>
+                          <option value="utf-8">UTF-8 Unicode</option>
+                          <option value="iso-8859-1">ISO-8859-1 (Latin-1)</option>
+                          <option value="windows-1252">Windows-1252 (ANSI)</option>
+                          <option value="ibm866">CP866 (Cyrillic)</option>
+                          <option value="shift-jis">Shift-JIS (Japanese)</option>
+                          <option value="gb18030">GB18030 / GBK (Chinese)</option>
+                        </select>
+                        <span className="text-[9px] text-text-muted block leading-normal">
+                          Character decoding set for terminal encoding translation.
+                        </span>
+                      </div>
                     </div>
 
                     {/* Session Logging Section */}
-                    <div className="flex flex-col gap-2.5 col-span-1 sm:col-span-2 border-t border-border/60 pt-3 mt-1.5">
-                      <label className="flex items-center gap-2 cursor-pointer select-none">
-                        <input
-                          type="checkbox"
-                          checked={sessionLogging}
-                          onChange={(e) => setSessionLogging(e.target.checked)}
-                          className="rounded border-border text-brand-500 focus:ring-brand-500/30"
-                        />
-                        <span className="flex items-center text-xs font-bold text-text-secondary uppercase tracking-wider">
-                          <span>Enable Session Logging to Flat File</span>
-                          <FieldHelp fieldKey="sessionLogging" onShowExplanation={setActiveExplanation} />
-                        </span>
-                      </label>
+                    <div className="col-span-1 sm:col-span-2 border-t border-border/60 pt-3.5 mt-1">
+                      <div className="flex items-center justify-between p-2.5 rounded-lg bg-surface-2/40 border border-border/40 hover:border-border/80 transition-all select-none">
+                        <div className="space-y-0.5 pr-2">
+                          <span className="flex items-center text-xs font-bold text-text-primary gap-1">
+                            <span>Enable Session Logging to Flat File</span>
+                            <FieldHelp fieldKey="sessionLogging" onShowExplanation={setActiveExplanation} />
+                          </span>
+                          <span className="text-[10px] text-text-muted block leading-normal">
+                            Record terminal inputs/outputs into a local log file on disk.
+                          </span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setSessionLogging(!sessionLogging)}
+                          className={`relative inline-flex h-4.5 w-8.5 shrink-0 cursor-pointer rounded-full border border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${
+                            sessionLogging ? 'bg-brand-500' : 'bg-slate-800'
+                          }`}
+                        >
+                          <span
+                            className={`pointer-events-none inline-block h-3.5 w-3.5 transform rounded-full bg-white shadow transition duration-200 ease-in-out ${
+                              sessionLogging ? 'translate-x-4' : 'translate-x-0'
+                            }`}
+                          />
+                        </button>
+                      </div>
                       
                       {sessionLogging && (
-                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pl-6 animate-fade-in text-left">
+                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 mt-3 p-3 bg-surface-2/50 border border-border/50 rounded-lg animate-fade-in text-left">
                           <div className="sm:col-span-2">
                             <label className="block text-[9px] font-bold text-text-secondary uppercase tracking-wider mb-1">
                               Log File Destination
@@ -1328,18 +1391,33 @@ export function ConnectionModal({ onClose }: ConnectionModalProps) {
                       )}
                     </div>
 
-                    <label className="flex items-center gap-2 cursor-pointer col-span-1 sm:col-span-2 mt-1.5 border-t border-border/60 pt-2.5">
-                      <input
-                        type="checkbox"
-                        checked={overrideAlgos}
-                        onChange={(e) => setOverrideAlgos(e.target.checked)}
-                        className="rounded border-border text-brand-500 focus:ring-brand-500/30"
-                      />
-                      <span className="flex items-center text-xs font-bold text-text-secondary uppercase tracking-wider">
-                        <span>Override Default Cryptographic Algorithms</span>
-                        <FieldHelp fieldKey="overrideAlgos" onShowExplanation={setActiveExplanation} />
-                      </span>
-                    </label>
+                    {/* Override Default Cryptographic Algorithms */}
+                    <div className="col-span-1 sm:col-span-2 border-t border-border/60 pt-3.5 mt-1">
+                      <div className="flex items-center justify-between p-2.5 rounded-lg bg-surface-2/40 border border-border/40 hover:border-border/80 transition-all select-none">
+                        <div className="space-y-0.5 pr-2">
+                          <span className="flex items-center text-xs font-bold text-text-primary gap-1">
+                            <span>Override Default Cryptographic Algorithms</span>
+                            <FieldHelp fieldKey="overrideAlgos" onShowExplanation={setActiveExplanation} />
+                          </span>
+                          <span className="text-[10px] text-text-muted block leading-normal">
+                            Specify custom KEX, cipher, MAC, or hostkey key exchange protocols.
+                          </span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setOverrideAlgos(!overrideAlgos)}
+                          className={`relative inline-flex h-4.5 w-8.5 shrink-0 cursor-pointer rounded-full border border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${
+                            overrideAlgos ? 'bg-brand-500' : 'bg-slate-800'
+                          }`}
+                        >
+                          <span
+                            className={`pointer-events-none inline-block h-3.5 w-3.5 transform rounded-full bg-white shadow transition duration-200 ease-in-out ${
+                              overrideAlgos ? 'translate-x-4' : 'translate-x-0'
+                            }`}
+                          />
+                        </button>
+                      </div>
+                    </div>
                   </div>
 
                   {overrideAlgos && (
