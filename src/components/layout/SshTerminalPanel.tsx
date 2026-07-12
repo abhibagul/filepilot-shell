@@ -52,6 +52,7 @@ import {
     Shield,
     FileText,
     Send,
+    Info,
 } from 'lucide-react';
 import { semanticSearchCommands } from '../../lib/local-vector-search';
 
@@ -1671,7 +1672,9 @@ const PaneAiAssistantComponent = ({
   aiPrompt,
   aiTrigger,
   includeHistory,
-  setIncludeHistory
+  setIncludeHistory,
+  aiMode,
+  setAiMode
 }: { 
   paneId: string; 
   isWindowsLocal: boolean;
@@ -1679,6 +1682,8 @@ const PaneAiAssistantComponent = ({
   aiTrigger: number;
   includeHistory: boolean;
   setIncludeHistory: (val: boolean) => void;
+  aiMode: 'command' | 'explain' | 'audit';
+  setAiMode: (mode: 'command' | 'explain' | 'audit') => void;
 }) => {
     const [promptText, setPromptText] = useState('');
     const [loading, setLoading] = useState(false);
@@ -1756,33 +1761,64 @@ const PaneAiAssistantComponent = ({
         let cmdOutput = '';
 
         try {
+            let responseText = '';
             if (provider === 'ollama') {
+                let ollamaPrompt = '';
+                if (aiMode === 'explain') {
+                    ollamaPrompt = `You are an expert system administrator. Help the user with their shell request. First, write a clear, concise explanation of how to achieve this (maximum 2-3 short sentences). Then, write the exact recommended command on a new line prefixing it with 'COMMAND: '. For example:
+Use directory listing.
+COMMAND: ls -la
+User request: "${resolvedPrompt}"`;
+                } else if (aiMode === 'audit') {
+                    ollamaPrompt = `You are a security auditor. Inspect the user request for safety risks. Output a brief security analysis and precautions (maximum 2 short sentences). Then, output the recommended safe command on a new line prefixing it with 'COMMAND: '. For example:
+Ensure path is safe before removal.
+COMMAND: rm -rf ./tmp
+User request: "${resolvedPrompt}"`;
+                } else {
+                    ollamaPrompt = `You are a terminal command assistant. Generate only the raw bash command (no markdown, no quotes, no explanation) for this user request: "${resolvedPrompt}"`;
+                }
+
                 const res = await fetch(`${ollamaEndpoint}/api/generate`, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({
                         model: ollamaModel,
-                        prompt: `You are a terminal command assistant. Generate only the raw bash command (no markdown, no quotes, no explanation) for this user request: "${resolvedPrompt}"`,
+                        prompt: ollamaPrompt,
                         stream: false
                     })
                 });
                 if (res.ok) {
                     const json = await res.json();
-                    cmdOutput = json.response.trim();
+                    responseText = json.response.trim();
                 } else {
                     throw new Error('Ollama failed');
                 }
             } else if (provider === 'gemini') {
                 if (!geminiKey) {
-                    cmdOutput = 'echo "Gemini API key is not configured in Settings."';
+                    responseText = 'COMMAND: echo "Gemini API key is not configured in Settings."';
                 } else {
+                    let geminiPrompt = '';
+                    if (aiMode === 'explain') {
+                        geminiPrompt = `You are an expert system administrator. Help the user with their shell request. First, write a clear, concise explanation of how to achieve this (maximum 2-3 short sentences). Then, write the exact recommended command on a new line prefixing it with 'COMMAND: '. For example:
+Use directory listing.
+COMMAND: ls -la
+User request: "${resolvedPrompt}"`;
+                    } else if (aiMode === 'audit') {
+                        geminiPrompt = `You are a security auditor. Inspect the user request for safety risks. Output a brief security analysis and precautions (maximum 2 short sentences). Then, output the recommended safe command on a new line prefixing it with 'COMMAND: '. For example:
+Ensure path is safe before removal.
+COMMAND: rm -rf ./tmp
+User request: "${resolvedPrompt}"`;
+                    } else {
+                        geminiPrompt = `You are a terminal command assistant. Generate only the raw bash command (no markdown, no quotes, no explanation, no backticks) for this user request: "${resolvedPrompt}"`;
+                    }
+
                     const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${geminiModel}:generateContent?key=${geminiKey}`, {
                         method: 'POST',
                         headers: { 'Content-Type': 'application/json' },
                         body: JSON.stringify({
                             contents: [{
                                 parts: [{
-                                    text: `You are a terminal command assistant. Generate only the raw bash command (no markdown, no quotes, no explanation, no backticks) for this user request: "${resolvedPrompt}"`
+                                    text: geminiPrompt
                                 }]
                             }]
                         })
@@ -1790,28 +1826,61 @@ const PaneAiAssistantComponent = ({
                     if (res.ok) {
                         const json = await res.json();
                         const rawText = json.candidates?.[0]?.content?.parts?.[0]?.text || '';
-                        cmdOutput = rawText.replace(/```[a-z]*\n?/gi, '').replace(/```/g, '').trim();
+                        responseText = rawText.trim();
                     } else {
                         throw new Error('Gemini API call failed');
                     }
                 }
             } else {
                 const semanticMatch = await semanticSearchCommands(resolvedPrompt);
+                let rawCmd = '';
                 if (semanticMatch) {
                     if (isWindowsLocal) {
-                        cmdOutput = translateToPowershell(semanticMatch.cmd).cmd;
+                        rawCmd = translateToPowershell(semanticMatch.cmd).cmd;
                     } else {
-                        cmdOutput = semanticMatch.cmd;
+                        rawCmd = semanticMatch.cmd;
                     }
                     if (semanticMatch.params) localParams = semanticMatch.params;
                     if (semanticMatch.exampleOutput) localOutput = semanticMatch.exampleOutput;
                 } else {
                     const suggestion = smartOfflineSuggest(resolvedPrompt, isWindowsLocal);
-                    cmdOutput = suggestion.cmd;
+                    rawCmd = suggestion.cmd;
+                }
+
+                if (aiMode === 'explain') {
+                    responseText = `Offline Mode: Use the following command syntax to run this operation.\nCOMMAND: ${rawCmd}`;
+                } else if (aiMode === 'audit') {
+                    responseText = `Offline Security Audit: Verify user permissions and path spelling before running.\nCOMMAND: ${rawCmd}`;
+                } else {
+                    responseText = rawCmd;
                 }
             }
 
-            cmdOutput = cleanAiSuggestedCommand(cmdOutput);
+            let parsedCmd = '';
+            let textExplain = 'Here is the recommended terminal command:';
+
+            if (aiMode === 'explain' || aiMode === 'audit') {
+                if (responseText.includes('COMMAND:')) {
+                    const parts = responseText.split('COMMAND:');
+                    textExplain = parts[0].replace(/```[a-z]*\n?/gi, '').replace(/```/g, '').trim();
+                    parsedCmd = parts[1].replace(/```[a-z]*\n?/gi, '').replace(/```/g, '').trim();
+                } else {
+                    const lines = responseText.split('\n').map(l => l.trim()).filter(Boolean);
+                    if (lines.length > 1) {
+                        parsedCmd = lines[lines.length - 1].replace(/```[a-z]*\n?/gi, '').replace(/```/g, '').trim();
+                        textExplain = lines.slice(0, -1).join('\n').replace(/```[a-z]*\n?/gi, '').replace(/```/g, '').trim();
+                    } else {
+                        parsedCmd = responseText.replace(/```[a-z]*\n?/gi, '').replace(/```/g, '').trim();
+                        textExplain = aiMode === 'explain'
+                            ? 'Here is the recommended command:'
+                            : 'Security audit complete. Here is the recommended command:';
+                    }
+                }
+            } else {
+                parsedCmd = responseText.replace(/```[a-z]*\n?/gi, '').replace(/```/g, '').trim();
+            }
+
+            cmdOutput = cleanAiSuggestedCommand(parsedCmd);
 
             if (localParams.length === 0 && cmdOutput) {
                 localParams = explainCommandFlags(cmdOutput);
@@ -1833,7 +1902,7 @@ const PaneAiAssistantComponent = ({
             const aiMsg: ChatMessage = {
                 id: crypto.randomUUID(),
                 sender: 'ai',
-                text: 'Here is the recommended terminal command:',
+                text: textExplain,
                 command: cmdOutput,
                 placeholders: foundPlaceholders,
                 placeholderValues: initialPlaceholderVals,
@@ -1935,6 +2004,33 @@ const PaneAiAssistantComponent = ({
                         <span>Clear</span>
                     </button>
                 )}
+            </div>
+            
+            {/* AI Assistant Mode Switcher */}
+            <div className="flex bg-[#001e2b]/80 border border-brand-700/20 p-1 rounded-xl gap-1 shrink-0 select-none">
+                {[
+                    { id: 'command' as const, label: 'Command', desc: 'Direct raw terminal command generator', icon: <TermIcon size={10} /> },
+                    { id: 'explain' as const, label: 'Explain', desc: 'Detailed flag-by-flag shell explanation', icon: <Info size={10} /> },
+                    { id: 'audit' as const, label: 'Audit', desc: 'Real-time security check & risk audit', icon: <Shield size={10} /> }
+                ].map((mode) => {
+                    const active = aiMode === mode.id;
+                    return (
+                        <button
+                            key={mode.id}
+                            type="button"
+                            onClick={() => setAiMode(mode.id)}
+                            title={mode.desc}
+                            className={`flex-1 flex items-center justify-center gap-1.5 py-1 px-1 rounded-lg text-[8.5px] font-extrabold uppercase tracking-wide cursor-pointer transition-all border ${
+                                active 
+                                    ? 'bg-brand-500/15 text-brand-400 border-brand-500/30 shadow-[0_0_8px_rgba(0,184,87,0.1)]' 
+                                    : 'bg-transparent text-slate-400 border-transparent hover:text-slate-350 hover:bg-brand-700/5'
+                            }`}
+                        >
+                            {mode.icon}
+                            <span>{mode.label}</span>
+                        </button>
+                    );
+                })}
             </div>
 
             {/* Scrollable Conversation Stream */}
@@ -2616,6 +2712,7 @@ export function SshTerminalPanel() {
 
     const [paneAiPrompts, setPaneAiPrompts] = useState<Record<string, string>>({});
     const [paneAiTriggers, setPaneAiTriggers] = useState<Record<string, number>>({});
+    const [paneAiModes, setPaneAiModes] = useState<Record<string, 'command' | 'explain' | 'audit'>>({});
 
     // Real-time Chat States
     const [showChat, setShowChat] = useState(false);
@@ -8995,6 +9092,8 @@ className = {`w-full h-full p-2 bg-[#050b14] ${commentsMode ? 'cursor-crosshair'
         aiTrigger = { paneAiTriggers[paneId] || 0 }
         includeHistory = { includeHistory[paneId] ?? false }
         setIncludeHistory = {(val) => setIncludeHistory(prev => ({ ...prev, [paneId]: val }))}
+        aiMode = { paneAiModes[paneId] || 'command' }
+        setAiMode = {(mode) => setPaneAiModes(prev => ({ ...prev, [paneId]: mode }))}
         />
                           );
 }) ()}
