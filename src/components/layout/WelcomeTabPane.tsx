@@ -60,7 +60,7 @@ export function WelcomeTabPane({
           Welcome to FilePilot Shell
         </h1>
         <p className="text-slate-400 text-xs md:text-sm mt-2 max-w-2xl font-medium leading-relaxed">
-          A high-performance stateful multi-protocol terminal client. Spawn multiple split panes, run custom macros, collaborate in real-time, and leverage our local AI Copilot helper.
+          A high-performance stateful multi-protocol terminal client. Spawn multiple split panes, run custom macros, collaborate in real-time, and leverage our local FilePilot Autopilot helper.
         </p>
       </div>
 

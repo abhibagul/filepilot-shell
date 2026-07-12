@@ -178,7 +178,7 @@ export function SettingsModal({ onClose, initialTab }: SettingsModalProps) {
     localStorage.setItem('filepilot_ai_ollama_model', aiOllamaModel);
     localStorage.setItem('filepilot_ai_gemini_key', aiGeminiKey);
     localStorage.setItem('filepilot_ai_gemini_model', aiGeminiModel);
-    setSuccess('AI Copilot settings saved successfully!');
+    setSuccess('FilePilot Shell Copilot settings saved successfully!');
   };
 
   // Terminal customizer states
@@ -826,7 +826,7 @@ export function SettingsModal({ onClose, initialTab }: SettingsModalProps) {
                 }`}
               >
                 <Sparkles size={12} className={activeTab === 'ai' ? 'text-emerald-450' : 'text-slate-400'} />
-                <span>AI Copilot Settings</span>
+                <span>FilePilot Shell Copilot Settings</span>
               </button>
               <button
                 type="button"
@@ -870,7 +870,7 @@ export function SettingsModal({ onClose, initialTab }: SettingsModalProps) {
                activeTab === 'terminal' ? 'Terminal Customization Settings' : 
                activeTab === 'shortcuts' ? 'Keyboard Shortcuts Manager' : 
                activeTab === 'tunnels' ? 'SSH Port Forwarding Tunnel Manager' : 
-               activeTab === 'ai' ? 'AI Copilot Assistant Settings' : 
+               activeTab === 'ai' ? 'FilePilot Shell Copilot Settings' : 
                activeTab === 'about' ? 'About FilePilot Shell' : 'Credits & Thanks'}
             </span>
             <button
@@ -1088,7 +1088,7 @@ export function SettingsModal({ onClose, initialTab }: SettingsModalProps) {
                       { key: 'focusPrevPane', label: 'Focus Previous Split Pane' },
                       { key: 'toggleZoomPane', label: 'Toggle Zoom / Maximize Pane' },
                       { key: 'searchHistory', label: 'Search Command History Palette' },
-                      { key: 'askAi', label: 'Ask AI Copilot at Cursor' },
+                      { key: 'askAi', label: 'Ask FilePilot Shell Copilot at Cursor' },
                       { key: 'newTab', label: 'Create New Session Tab' },
                       { key: 'closeTab', label: 'Close Active Session Tab' },
                     ].map(({ key, label }) => {
@@ -1603,7 +1603,7 @@ export function SettingsModal({ onClose, initialTab }: SettingsModalProps) {
             {activeTab === 'ai' && (
               <div className="flex-1 overflow-y-auto p-6 space-y-6 animate-fade-in text-left">
                 <div className="space-y-2 select-none">
-                  <h3 className="text-sm font-extrabold text-white uppercase tracking-wider">AI Copilot Integration</h3>
+                  <h3 className="text-sm font-extrabold text-white uppercase tracking-wider">FilePilot Shell Copilot</h3>
                   <p className="text-[10px] text-slate-400">
                     Configure the generative AI backend used when invoking helper requests in the Command Palette (input prefix starting with <span className="text-[#00b857] font-bold">?</span>).
                   </p>

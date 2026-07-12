@@ -2098,7 +2098,7 @@ User request: "${resolvedPrompt}"`;
                                 <div className="flex items-center gap-1.5">
                                     <Sparkles size={11} className="text-brand-400 animate-pulse" />
                                     <span className="text-[9px] font-bold uppercase tracking-widest bg-gradient-to-r from-brand-400 to-brand-500 bg-clip-text text-transparent">
-                                        FilePilot Shell Copilot recommendation
+                                        FilePilot Autopilot recommendation
                                     </span>
                                 </div>
                                 <span className="text-[7.5px] font-bold text-slate-500 tracking-wider font-mono">
@@ -2303,7 +2303,7 @@ const AiThinkingSimulator = ({ prompt }: { prompt: string }) => {
             </div>
             <div className="text-brand-400/85">
                 <span className="text-[#00b857] font-bold mr-1.5">$</span>
-                copilot --prompt "{cleanPrompt}"
+                autopilot --prompt "{cleanPrompt}"
             </div>
         </div>
     );
@@ -2779,7 +2779,7 @@ const CursorAiAssistantComponent = ({ paneId, isWindowsLocal, onClose }: { paneI
             <div className="relative flex items-center bg-[#02050b]/90 border border-brand-700/40 rounded-xl p-1 px-2.5 focus-within:border-brand-500/50 focus-within:shadow-[0_0_15px_rgba(0,184,87,0.15)] transition-all duration-300">
                 <input
                     type="text"
-                    placeholder="Ask AI Copilot at cursor..."
+                    placeholder="Ask Autopilot at cursor..."
                     value={promptText}
                     onChange={(e) => setPromptText(e.target.value)}
                     onKeyDown={(e) => {
@@ -9096,7 +9096,7 @@ className = {`p-1 hover:bg-slate-800/60 rounded cursor-pointer transition-colors
     ? 'text-[#00b857] hover:text-emerald-300'
     : 'text-slate-500 hover:text-slate-200'
     }`}
-title = "Open AI Copilot Helper Panel"
+title = "Open FilePilot Autopilot Helper Panel"
     >
     <Sparkles size={ 10 } />
         </button>
