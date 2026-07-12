@@ -6414,10 +6414,136 @@ const handleToggleMaximizePane = (paneId: string) => {
         if (session) return;
 
         const activeTermSettings = useTerminalSettingsStore.getState().settings;
-        if (activeTermSettings.autoLogAllSessions) {
-            setLoggingPaneIds((prev) => ({ ...prev, [paneId]: true }));
-        }
         const themeConfig = TERMINAL_THEMES[activeTermSettings.themeName] || TERMINAL_THEMES['slate-green'];
+
+        invoke('get_pty_session_history', { tabId: paneId })
+            .then((bytes: any) => {
+                console.log(`[Multi-Window] Attaching to existing backend PTY session for pane: ${paneId}`);
+                
+                const term = new Terminal({
+                    cursorBlink: activeTermSettings.cursorBlink,
+                    fontSize: activeTermSettings.fontSize,
+                    lineHeight: activeTermSettings.lineHeight,
+                    fontFamily: activeTermSettings.fontFamily,
+                    cursorStyle: activeTermSettings.cursorStyle,
+                    scrollback: activeTermSettings.scrollback || 5000,
+                    theme: {
+                        background: themeConfig.background,
+                        foreground: themeConfig.foreground,
+                        cursor: themeConfig.cursor,
+                        black: themeConfig.black,
+                        red: themeConfig.red,
+                        green: themeConfig.green,
+                        yellow: themeConfig.yellow,
+                        blue: themeConfig.blue,
+                        magenta: themeConfig.magenta,
+                        cyan: themeConfig.cyan,
+                        white: themeConfig.white,
+                    },
+                });
+
+                const fitAddon = new FitAddon();
+                term.loadAddon(fitAddon);
+
+                const searchAddon = new SearchAddon();
+                term.loadAddon(searchAddon);
+
+                if (activeTermSettings.webgl) {
+                    try {
+                        const webglAddon = new WebglAddon();
+                        term.loadAddon(webglAddon);
+                    } catch (err) {
+                        console.warn('Failed to load xterm WebglAddon, falling back to canvas:', err);
+                    }
+                }
+
+                if (activeTermSettings.imageAddon) {
+                    try {
+                        const imageAddon = new ImageAddon();
+                        term.loadAddon(imageAddon);
+                    } catch (err) {
+                        console.warn('Failed to load xterm ImageAddon:', err);
+                    }
+                }
+
+                const encoding = tab.options?.encoding || activeTermSettings.encoding || 'utf-8';
+                const decoder = getDecoder(paneId, encoding);
+                const decoded = decoder.decode(new Uint8Array(bytes as number[]), { stream: true });
+                if (decoded) {
+                    term.write(decoded);
+                }
+
+                updateTabStatus(tab.id, 'connected');
+
+                import('@tauri-apps/api/event').then(async ({ listen }) => {
+                    const eventName = tab.isLocal ? `local-stdout:${paneId}` : `ssh-stdout:${paneId}`;
+                    const unlistenStdout = await listen<number[]>(eventName, (event) => {
+                        const bytes = event.payload;
+                        const decoded = decoder.decode(new Uint8Array(bytes), { stream: true });
+                        if (!decoded) return;
+                        term.write(decoded);
+
+                        if (isRecordingRef.current[paneId]) {
+                            if (!recordingLogsRef.current[paneId]) {
+                                recordingLogsRef.current[paneId] = [];
+                            }
+                            recordingLogsRef.current[paneId].push({ time: Date.now(), type: 'output', data: decoded });
+                        }
+                        if (recordingsRef.current[paneId]) {
+                            recordStdoutFrame(paneId, decoded);
+                        }
+                    });
+
+                    const closedEvent = tab.isLocal ? `local-closed:${paneId}` : `ssh-closed:${paneId}`;
+                    const unlistenClosed = await listen<void>(closedEvent, () => {
+                        updateTabStatus(tab.id, 'disconnected');
+                        term.writeln(tab.isLocal ? '\r\n\x1b[31mLocal shell closed.\x1b[0m' : '\r\n\x1b[31mSSH connection closed.\x1b[0m');
+                    });
+
+                    if (terminalsRef.current[paneId]) {
+                        terminalsRef.current[paneId].unlisten = () => {
+                            unlistenStdout();
+                            unlistenClosed();
+                        };
+                    }
+                });
+
+                term.onData((data) => {
+                    if (isInputsLockedRef.current) return;
+                    const group = paneBroadcastGroupsRef.current[paneId];
+                    if (group) {
+                        const targetPanes = Object.entries(paneBroadcastGroupsRef.current)
+                            .filter(([_, g]) => g === group)
+                            .map(([pId]) => pId);
+                        for (const pId of targetPanes) {
+                            invoke('write_ssh_input_str', { tabId: pId, text: data, encoding }).catch(() => { });
+                        }
+                    } else {
+                        invoke('write_ssh_input_str', { tabId: paneId, text: data, encoding }).catch(() => { });
+                    }
+                });
+
+                term.onResize(({ cols, rows }) => {
+                    if ((term as any).isProgrammaticResizing) return;
+                    invoke('resize_ssh_pty', { tabId: paneId, cols, rows }).catch(() => { });
+                });
+
+                terminalsRef.current[paneId] = { term, fit: fitAddon, search: searchAddon };
+                const el = terminalElementsRef.current[paneId];
+                if (el) {
+                    el.innerHTML = '';
+                    term.open(el);
+                    safeLoadLigatures(term);
+                    if (term.element && term.element.getBoundingClientRect().width > 0) { try { fitAddon.fit(); } catch {} }
+                    if (!isAnyPopupOpen) {
+                        term.focus();
+                    }
+                }
+            })
+            .catch(() => {
+                if (activeTermSettings.autoLogAllSessions) {
+                    setLoggingPaneIds((prev) => ({ ...prev, [paneId]: true }));
+                }
 
         // Create new xterm terminal
         const term = new Terminal({
@@ -7469,6 +7595,7 @@ const handleToggleMaximizePane = (paneId: string) => {
                     term.writeln(`\r\n\x1b[31mSSH PTY Connection failed: ${errMsg}\x1b[0m`);
                 }
             });
+        });
     };
 
     useEffect(() => {

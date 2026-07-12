@@ -101,6 +101,7 @@ pub fn run() {
             commands::ssh_pty::append_to_transcript,
             commands::ssh_pty::list_serial_ports,
             commands::ssh_pty::select_log_file,
+            commands::ssh_pty::get_pty_session_history,
             commands::tunnels::start_tunnel,
             commands::tunnels::stop_tunnel,
             commands::tunnels::list_tunnels,

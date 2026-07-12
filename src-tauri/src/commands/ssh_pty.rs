@@ -1847,4 +1847,25 @@ fn authenticate_pubkey(
     }
 }
 
+#[tauri::command]
+pub async fn get_pty_session_history(state: tauri::State<'_, AppState>, tab_id: String) -> Result<Vec<u8>, String> {
+    {
+        let local_sessions = state.local_pty_sessions.read().await;
+        if let Some(sess_arc) = local_sessions.get(&tab_id) {
+            let lock = sess_arc.lock().await;
+            let cache = lock.stdout_cache.lock().await;
+            return Ok(cache.clone());
+        }
+    }
+    {
+        let pty_sessions = state.ssh_pty_sessions.read().await;
+        if let Some(sess_arc) = pty_sessions.get(&tab_id) {
+            let lock = sess_arc.lock().await;
+            let cache = lock.stdout_cache.lock().await;
+            return Ok(cache.clone());
+        }
+    }
+    Err(format!("PTY session {} not found", tab_id))
+}
+
 
