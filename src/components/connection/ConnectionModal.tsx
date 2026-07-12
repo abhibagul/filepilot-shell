@@ -1,4 +1,5 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import { X, Loader2, AlertCircle, Server, ChevronDown, ChevronRight, Shuffle, Network, Shield, HelpCircle } from 'lucide-react';
 
 const parsePort = (val: string): number | undefined => {
@@ -267,29 +268,62 @@ const FIELD_EXPLANATIONS: Record<string, FieldExplanation> = {
 
 const FieldHelp = ({ fieldKey, onShowExplanation }: { fieldKey: string, onShowExplanation: (explanation: FieldExplanation) => void }) => {
   const explanation = FIELD_EXPLANATIONS[fieldKey];
+  const [hovered, setHovered] = useState(false);
+  const [coords, setCoords] = useState<{ top: number; left: number } | null>(null);
+  const buttonRef = useRef<HTMLButtonElement>(null);
+
   if (!explanation) return null;
 
+  const handleMouseEnter = () => {
+    if (buttonRef.current) {
+      const rect = buttonRef.current.getBoundingClientRect();
+      setCoords({
+        top: rect.top - 8,
+        left: rect.left + rect.width / 2
+      });
+      setHovered(true);
+    }
+  };
+
+  const handleMouseLeave = () => {
+    setHovered(false);
+  };
+
   return (
-    <span className="inline-flex items-center ml-1 group relative">
+    <span className="inline-flex items-center ml-1">
       <button
+        ref={buttonRef}
         type="button"
+        onMouseEnter={handleMouseEnter}
+        onMouseLeave={handleMouseLeave}
         onClick={() => onShowExplanation(explanation)}
-        className="p-0.5 rounded hover:bg-surface-hover text-text-muted hover:text-text-primary transition-all border-none bg-transparent cursor-pointer inline-flex items-center justify-center"
+        className="p-0.5 rounded hover:bg-surface-hover text-text-muted hover:text-text-primary transition-all border-none bg-transparent cursor-pointer inline-flex items-center justify-center group"
         title="Click to read detailed explanation"
       >
         <HelpCircle size={11} className="transition-transform group-hover:scale-110 duration-150" />
       </button>
       
-      {/* Layman tooltip */}
-      <span className="absolute bottom-full left-1/2 -translate-x-1/2 mb-2 w-56 p-2.5 bg-[#00121a]/95 backdrop-blur-md text-text-primary text-[10px] rounded-lg border border-[#00b857]/30 shadow-[0_4px_20px_rgba(0,184,87,0.15)] z-20 pointer-events-none select-none text-center opacity-0 scale-95 translate-y-1 group-hover:opacity-100 group-hover:scale-100 group-hover:translate-y-0 transition-all duration-200 ease-out">
-        <p className="font-semibold leading-relaxed text-slate-200">
-          {explanation.tooltip}
-        </p>
-        <span className="mt-1.5 px-1.5 py-0.5 rounded bg-[#00b857]/15 text-[#00b857] text-[8px] font-extrabold uppercase tracking-widest inline-block border border-[#00b857]/20">
-          Click for details
-        </span>
-        <span className="absolute top-full left-1/2 -translate-x-1/2 -mt-[1px] border-4 border-transparent border-t-[#00121a]" />
-      </span>
+      {hovered && coords && createPortal(
+        <div 
+          style={{ 
+            position: 'fixed', 
+            top: `${coords.top}px`, 
+            left: `${coords.left}px`,
+            transform: 'translate(-50%, -100%)',
+            zIndex: 9999,
+          }}
+          className="w-56 p-2.5 bg-[#00121a]/95 backdrop-blur-md text-text-primary text-[10px] rounded-lg border border-[#00b857]/30 shadow-[0_4px_20px_rgba(0,184,87,0.15)] pointer-events-none select-none text-center animate-fade-in"
+        >
+          <p className="font-semibold leading-relaxed text-slate-200">
+            {explanation.tooltip}
+          </p>
+          <span className="mt-1.5 px-1.5 py-0.5 rounded bg-[#00b857]/15 text-[#00b857] text-[8px] font-extrabold uppercase tracking-widest inline-block border border-[#00b857]/20">
+            Click for details
+          </span>
+          <span className="absolute top-full left-1/2 -translate-x-1/2 -mt-[1px] border-4 border-transparent border-t-[#00121a]" />
+        </div>,
+        document.body
+      )}
     </span>
   );
 };
