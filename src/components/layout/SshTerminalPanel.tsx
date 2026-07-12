@@ -5527,24 +5527,27 @@ useEffect(() => {
 const [showSearch, setShowSearch] = useState<Record<string, boolean>>({});
 const [searchQuery, setSearchQuery] = useState<Record<string, string>>({});
 
-// Broadcast groups for synchronization (by pane ID -> 'A' | 'B' | 'C' | null)
-const [paneBroadcastGroups, setPaneBroadcastGroups] = useState<Record<string, 'A' | 'B' | 'C' | null>>({});
-const paneBroadcastGroupsRef = useRef<Record<string, 'A' | 'B' | 'C' | null>>({});
+// Broadcast groups for synchronization (by pane ID -> string | null)
+const [paneBroadcastGroups, setPaneBroadcastGroups] = useState<Record<string, string | null>>({});
+const paneBroadcastGroupsRef = useRef<Record<string, string | null>>({});
 useEffect(() => {
     paneBroadcastGroupsRef.current = paneBroadcastGroups;
 }, [paneBroadcastGroups]);
 
-const handleCycleBroadcastGroup = (pId: string) => {
-    setPaneBroadcastGroups((prev) => {
-        const current = prev[pId];
-        let next: 'A' | 'B' | 'C' | null = null;
-        if (!current) next = 'A';
-        else if (current === 'A') next = 'B';
-        else if (current === 'B') next = 'C';
-        else next = null;
-        return { ...prev, [pId]: next };
-    });
-};
+const [syncGroupsList, setSyncGroupsList] = useState<string[]>(['A', 'B', 'C']);
+const [activeSyncDropdownPaneId, setActiveSyncDropdownPaneId] = useState<string | null>(null);
+
+useEffect(() => {
+    if (!activeSyncDropdownPaneId) return;
+    const handleOutsideClick = (e: MouseEvent) => {
+        const target = e.target as HTMLElement;
+        if (!target.closest('.sync-group-container')) {
+            setActiveSyncDropdownPaneId(null);
+        }
+    };
+    window.addEventListener('click', handleOutsideClick);
+    return () => window.removeEventListener('click', handleOutsideClick);
+}, [activeSyncDropdownPaneId]);
 
 const isAnyPopupOpen = showCollabModal || showAddTunnelForm || showSettings || showHistoryPalette || Object.values(showSearch).some(Boolean) || !!activeCommentInput || !!activeCommentCardId;
 
@@ -9235,25 +9238,111 @@ title = { isRecording[paneId]? "Stop recording terminal session" : "Record termi
                     {(() => {
                         const broadcastGroup = paneBroadcastGroups[paneId];
                         return (
-                            <button
-                              type="button"
-                              onClick={(e) => {
-                                  e.stopPropagation();
-                                  handleCycleBroadcastGroup(paneId);
-                              }}
-                              className={`flex items-center gap-1 border rounded font-mono text-[8px] font-bold uppercase px-1.5 py-0.5 tracking-wide cursor-pointer transition-all duration-100 shrink-0 ${
-                                broadcastGroup === 'A' ? 'bg-red-500/15 border-red-500/40 text-red-400 hover:bg-red-500/25 shadow-[0_0_8px_rgba(239,68,68,0.15)]' :
-                                broadcastGroup === 'B' ? 'bg-blue-500/15 border-blue-500/40 text-blue-400 hover:bg-blue-500/25 shadow-[0_0_8px_rgba(59,130,246,0.15)]' :
-                                broadcastGroup === 'C' ? 'bg-amber-500/15 border-amber-500/40 text-amber-400 hover:bg-amber-500/25 shadow-[0_0_8px_rgba(245,158,11,0.15)]' :
-                                'bg-slate-800/40 border-slate-700/50 text-slate-500 hover:bg-slate-800 hover:text-slate-400'
-                              }`}
-                              title={
-                                broadcastGroup ? `Broadcast: Group ${broadcastGroup} (Typing syncs with other Group ${broadcastGroup} panes)` : "Broadcast: None (Click to sync keyboard input)"
-                              }
-                            >
-                              <Radio size={8} className={broadcastGroup ? 'animate-pulse' : ''} />
-                              <span>{broadcastGroup ? `SYNC ${broadcastGroup}` : 'SYNC'}</span>
-                            </button>
+                            <div className="relative inline-block sync-group-container">
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                      e.stopPropagation();
+                                      setActiveSyncDropdownPaneId(activeSyncDropdownPaneId === paneId ? null : paneId);
+                                  }}
+                                  className={`flex items-center gap-1 border rounded font-mono text-[8px] font-bold uppercase px-1.5 py-0.5 tracking-wide cursor-pointer transition-all duration-100 shrink-0 ${
+                                    broadcastGroup === 'A' ? 'bg-red-500/15 border-red-500/40 text-red-400 hover:bg-red-500/25 shadow-[0_0_8px_rgba(239,68,68,0.15)]' :
+                                    broadcastGroup === 'B' ? 'bg-blue-500/15 border-blue-500/40 text-blue-400 hover:bg-blue-500/25 shadow-[0_0_8px_rgba(59,130,246,0.15)]' :
+                                    broadcastGroup === 'C' ? 'bg-amber-500/15 border-amber-500/40 text-amber-400 hover:bg-amber-500/25 shadow-[0_0_8px_rgba(245,158,11,0.15)]' :
+                                    broadcastGroup ? 'bg-[#00b857]/15 border-[#00b857]/40 text-[#00b857] hover:bg-[#00b857]/25 shadow-[0_0_8px_rgba(0,184,87,0.15)]' :
+                                    'bg-slate-800/40 border-slate-700/50 text-slate-500 hover:bg-slate-800 hover:text-slate-400'
+                                  }`}
+                                  title={
+                                    broadcastGroup ? `Broadcast Active: ${broadcastGroup} (Typing syncs with other ${broadcastGroup} panes)` : "Broadcast Sync (Click to assign sync group)"
+                                  }
+                                >
+                                  <Radio size={8} className={broadcastGroup ? 'animate-pulse' : ''} />
+                                  <span>{broadcastGroup ? `SYNC: ${broadcastGroup}` : 'SYNC'}</span>
+                                </button>
+
+                                {activeSyncDropdownPaneId === paneId && (
+                                    <div className="absolute right-0 mt-1 w-44 bg-[#0a121d] border border-slate-800 rounded-lg shadow-xl z-50 p-2 text-left space-y-1.5">
+                                        <div className="text-[9px] font-extrabold text-slate-400 px-1 uppercase tracking-wider mb-1">
+                                            Select Sync Group
+                                        </div>
+                                        
+                                        {/* None/Disable Option */}
+                                        <button
+                                          type="button"
+                                          onClick={() => {
+                                              setPaneBroadcastGroups(prev => ({ ...prev, [paneId]: null }));
+                                              setActiveSyncDropdownPaneId(null);
+                                          }}
+                                          className={`w-full text-[10px] text-left px-2 py-1 rounded transition-colors border-none cursor-pointer flex items-center justify-between ${
+                                            !broadcastGroup ? 'bg-slate-800 text-white font-bold' : 'bg-transparent text-slate-300 hover:bg-slate-800/60'
+                                          }`}
+                                        >
+                                          <span>None (Disabled)</span>
+                                          {!broadcastGroup && <Check size={10} className="text-[#00b857]" />}
+                                        </button>
+
+                                        <div className="border-t border-slate-800/60 my-1" />
+
+                                        {/* List existing groups */}
+                                        <div className="max-h-28 overflow-y-auto space-y-0.5 custom-scrollbar">
+                                          {syncGroupsList.map((groupName) => (
+                                            <button
+                                              key={groupName}
+                                              type="button"
+                                              onClick={() => {
+                                                  setPaneBroadcastGroups(prev => ({ ...prev, [paneId]: groupName }));
+                                                  setActiveSyncDropdownPaneId(null);
+                                              }}
+                                              className={`w-full text-[10px] text-left px-2 py-1 rounded transition-colors border-none cursor-pointer flex items-center justify-between truncate ${
+                                                broadcastGroup === groupName 
+                                                  ? 'bg-[#00b857]/15 text-[#00b857] font-bold border border-[#00b857]/30' 
+                                                  : 'bg-transparent text-slate-300 hover:bg-slate-800/60'
+                                              }`}
+                                            >
+                                              <span>Group {groupName}</span>
+                                              {broadcastGroup === groupName && <Check size={10} />}
+                                            </button>
+                                          ))}
+                                        </div>
+
+                                        <div className="border-t border-slate-800/60 my-1" />
+
+                                        {/* Create New Group Input */}
+                                        <div className="px-1 pt-1">
+                                          <form
+                                            onSubmit={(e) => {
+                                                e.preventDefault();
+                                                const formData = new FormData(e.currentTarget);
+                                                const name = (formData.get('newGroupName') as string || '').trim();
+                                                if (name) {
+                                                    if (!syncGroupsList.includes(name)) {
+                                                        setSyncGroupsList(prev => [...prev, name]);
+                                                    }
+                                                    setPaneBroadcastGroups(prev => ({ ...prev, [paneId]: name }));
+                                                    setActiveSyncDropdownPaneId(null);
+                                                }
+                                            }}
+                                            className="flex items-center gap-1"
+                                          >
+                                            <input
+                                              type="text"
+                                              name="newGroupName"
+                                              placeholder="New Group..."
+                                              autoFocus
+                                              className="w-full bg-slate-900 border border-slate-700/80 rounded px-1.5 py-0.5 text-[10px] text-slate-100 placeholder-slate-500 focus:outline-none focus:border-[#00b857]"
+                                            />
+                                            <button
+                                              type="submit"
+                                              className="p-1 bg-[#00b857] hover:bg-[#009b46] text-white rounded cursor-pointer border-none flex items-center justify-center shrink-0"
+                                              title="Create group"
+                                            >
+                                              <Plus size={10} />
+                                            </button>
+                                          </form>
+                                        </div>
+                                    </div>
+                                )}
+                            </div>
                         );
                     })()}
 
