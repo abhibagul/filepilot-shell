@@ -5527,12 +5527,24 @@ useEffect(() => {
 const [showSearch, setShowSearch] = useState<Record<string, boolean>>({});
 const [searchQuery, setSearchQuery] = useState<Record<string, string>>({});
 
-// Broadcast typing to splits (by tab ID)
-const [broadcastTabs, setBroadcastTabs] = useState<Record<string, boolean>>({});
-const broadcastTabsRef = useRef<Record<string, boolean>>({});
+// Broadcast groups for synchronization (by pane ID -> 'A' | 'B' | 'C' | null)
+const [paneBroadcastGroups, setPaneBroadcastGroups] = useState<Record<string, 'A' | 'B' | 'C' | null>>({});
+const paneBroadcastGroupsRef = useRef<Record<string, 'A' | 'B' | 'C' | null>>({});
 useEffect(() => {
-    broadcastTabsRef.current = broadcastTabs;
-}, [broadcastTabs]);
+    paneBroadcastGroupsRef.current = paneBroadcastGroups;
+}, [paneBroadcastGroups]);
+
+const handleCycleBroadcastGroup = (pId: string) => {
+    setPaneBroadcastGroups((prev) => {
+        const current = prev[pId];
+        let next: 'A' | 'B' | 'C' | null = null;
+        if (!current) next = 'A';
+        else if (current === 'A') next = 'B';
+        else if (current === 'B') next = 'C';
+        else next = null;
+        return { ...prev, [pId]: next };
+    });
+};
 
 const isAnyPopupOpen = showCollabModal || showAddTunnelForm || showSettings || showHistoryPalette || Object.values(showSearch).some(Boolean) || !!activeCommentInput || !!activeCommentCardId;
 
@@ -6864,10 +6876,12 @@ const handleToggleMaximizePane = (paneId: string) => {
                 term.onData((data) => {
                     if (isInputsLockedRef.current) return;
                     const encoding = tab.options?.encoding || activeTermSettings.encoding || 'utf-8';
-                    const activeTab = tabsRef.current.find((t) => t.id === activeTabIdRef.current);
-                    const isBroadcast = activeTab && broadcastTabsRef.current[activeTab.id];
-                    if (isBroadcast && activeTab.panes && activeTab.panes.length > 1) {
-                        for (const pId of activeTab.panes) {
+                    const group = paneBroadcastGroupsRef.current[paneId];
+                    if (group) {
+                        const targetPanes = Object.entries(paneBroadcastGroupsRef.current)
+                            .filter(([_, g]) => g === group)
+                            .map(([pId]) => pId);
+                        for (const pId of targetPanes) {
                             invoke('write_ssh_input_str', { tabId: pId, text: data, encoding }).catch(() => { });
                         }
                     } else {
@@ -6970,10 +6984,12 @@ const handleToggleMaximizePane = (paneId: string) => {
                     // Redirect keyboard inputs to PTY
                     term.onData((data) => {
                         const encoding = tab.options?.encoding || activeTermSettings.encoding || 'utf-8';
-                        const activeTab = tabsRef.current.find((t) => t.id === activeTabIdRef.current);
-                        const isBroadcast = activeTab && broadcastTabsRef.current[activeTab.id];
-                        if (isBroadcast && activeTab.panes && activeTab.panes.length > 1) {
-                            for (const pId of activeTab.panes) {
+                        const group = paneBroadcastGroupsRef.current[paneId];
+                        if (group) {
+                            const targetPanes = Object.entries(paneBroadcastGroupsRef.current)
+                                .filter(([_, g]) => g === group)
+                                .map(([pId]) => pId);
+                            for (const pId of targetPanes) {
                                 invoke('write_ssh_input_str', { tabId: pId, text: data, encoding }).catch(() => { });
                             }
                         } else {
@@ -7204,10 +7220,12 @@ const handleToggleMaximizePane = (paneId: string) => {
                     }
 
                     const encoding = tab.options?.encoding || activeTermSettings.encoding || 'utf-8';
-                    const activeTab = tabsRef.current.find((t) => t.id === activeTabIdRef.current);
-                    const isBroadcast = activeTab && broadcastTabsRef.current[activeTab.id];
-                    if (isBroadcast && activeTab.panes && activeTab.panes.length > 1) {
-                        for (const pId of activeTab.panes) {
+                    const group = paneBroadcastGroupsRef.current[paneId];
+                    if (group) {
+                        const targetPanes = Object.entries(paneBroadcastGroupsRef.current)
+                            .filter(([_, g]) => g === group)
+                            .map(([pId]) => pId);
+                        for (const pId of targetPanes) {
                             invoke('write_ssh_input_str', { tabId: pId, text: data, encoding }).catch(() => { });
                         }
                     } else {
@@ -9214,22 +9232,30 @@ title = { isRecording[paneId]? "Stop recording terminal session" : "Record termi
 </button>
 
                     {/* Broadcast/Synchronize Panes button */}
-                    {activeTab && activeTab.panes && activeTab.panes.length > 1 && (
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                              e.stopPropagation();
-                              setBroadcastTabs((prev) => ({ ...prev, [activeTab.id]: !prev[activeTab.id] }));
-                          }}
-                          className={`p-1 hover:bg-slate-800/60 rounded cursor-pointer transition-colors flex items-center justify-center border-none bg-transparent ${broadcastTabs[activeTab.id]
-                              ? 'text-[#00b857] hover:text-emerald-300'
-                              : 'text-slate-500 hover:text-slate-200'
-                          }`}
-                          title={broadcastTabs[activeTab.id] ? "Synchronize Panes: ACTIVE (Typing mirrors to all split panes)" : "Synchronize Panes: INACTIVE (Click to mirror typing to all split panes)"}
-                        >
-                          <Radio size={10} className={broadcastTabs[activeTab.id] ? 'animate-pulse' : ''} />
-                        </button>
-                    )}
+                    {(() => {
+                        const broadcastGroup = paneBroadcastGroups[paneId];
+                        return (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                  e.stopPropagation();
+                                  handleCycleBroadcastGroup(paneId);
+                              }}
+                              className={`flex items-center gap-1 border rounded font-mono text-[8px] font-bold uppercase px-1.5 py-0.5 tracking-wide cursor-pointer transition-all duration-100 shrink-0 ${
+                                broadcastGroup === 'A' ? 'bg-red-500/15 border-red-500/40 text-red-400 hover:bg-red-500/25 shadow-[0_0_8px_rgba(239,68,68,0.15)]' :
+                                broadcastGroup === 'B' ? 'bg-blue-500/15 border-blue-500/40 text-blue-400 hover:bg-blue-500/25 shadow-[0_0_8px_rgba(59,130,246,0.15)]' :
+                                broadcastGroup === 'C' ? 'bg-amber-500/15 border-amber-500/40 text-amber-400 hover:bg-amber-500/25 shadow-[0_0_8px_rgba(245,158,11,0.15)]' :
+                                'bg-slate-800/40 border-slate-700/50 text-slate-500 hover:bg-slate-800 hover:text-slate-400'
+                              }`}
+                              title={
+                                broadcastGroup ? `Broadcast: Group ${broadcastGroup} (Typing syncs with other Group ${broadcastGroup} panes)` : "Broadcast: None (Click to sync keyboard input)"
+                              }
+                            >
+                              <Radio size={8} className={broadcastGroup ? 'animate-pulse' : ''} />
+                              <span>{broadcastGroup ? `SYNC ${broadcastGroup}` : 'SYNC'}</span>
+                            </button>
+                        );
+                    })()}
 
 {/* Replay Player Button */ }
 {
