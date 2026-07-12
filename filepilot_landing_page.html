@@ -672,7 +672,7 @@
     }
 
     .faq-item.open .faq-content {
-      max-height: 200px;
+      max-height: 250px;
       padding-bottom: 1.5rem;
     }
 
@@ -831,9 +831,13 @@
           <i data-lucide="shield"></i>
           <span>ssh prod-db</span>
         </button>
-        <button class="preset-pill" onclick="simulateCommand('sync --status')">
+        <button class="preset-pill" onclick="simulateCommand('sync --list')">
           <i data-lucide="refresh-cw"></i>
-          <span>sync --status</span>
+          <span>sync --list</span>
+        </button>
+        <button class="preset-pill" onclick="simulateCommand('macro --run')">
+          <i data-lucide="play-circle"></i>
+          <span>macro --run</span>
         </button>
         <button class="preset-pill" onclick="simulateCommand('sysinfo')">
           <i data-lucide="cpu"></i>
@@ -876,7 +880,7 @@
   <section class="features-section" id="features">
     <h2 class="section-title">Designed for Visual & Operational Excellence</h2>
     <p class="section-desc">
-      Every detail of FilePilot Shell is tuned for high-performance terminal workflows, combining state-of-the-art font support with advanced connectivity features.
+      Every detail of FilePilot Shell is tuned for high-performance terminal emulation, combining native execution with advanced connectivity and session automation.
     </p>
 
     <div class="features-grid">
@@ -885,31 +889,31 @@
         <div class="feature-icon-wrapper">
           <i data-lucide="shield-check"></i>
         </div>
-        <h3>E2EE Sync Manager</h3>
+        <h3>Multi-Group Sync Manager</h3>
         <p>
-          Organize terminal splits into custom sync groups. Inputs typed in one window automatically broadcast to all terminals in the group, backed by local Zero-Knowledge encryption.
+          Organize terminal splits into separate sync groups globally. Assign splits to Group A, Group B, or custom named groups to broadcast input streams in real-time across SSH and local tabs.
         </p>
       </div>
 
       <!-- Feature 2 -->
       <div class="feature-card">
         <div class="feature-icon-wrapper">
-          <i data-lucide="heading"></i>
+          <i data-lucide="video"></i>
         </div>
-        <h3>Nerd Font Ligatures</h3>
+        <h3>Session Replay & Logging</h3>
         <p>
-          Supports full ligature rendering for JetBrains Mono, Fira Code, and all major Nerd Fonts. Code operators merge dynamically for a premium visual reading experience.
+          Record PTY stdout streams frame-by-frame with active session logs. Click the green PLAY button next to the REC badge to review logs and replay terminal operations interactively.
         </p>
       </div>
 
       <!-- Feature 3 -->
       <div class="feature-card">
         <div class="feature-icon-wrapper">
-          <i data-lucide="languages"></i>
+          <i data-lucide="play-circle"></i>
         </div>
-        <h3>CJK Unicode Integrity</h3>
+        <h3>Startup Automation Macros</h3>
         <p>
-          Incorporates stream-safe buffers and persistent multibyte TextDecoders to prevent corruption when rendering CJK characters or complex non-English character sequences.
+          Write custom SSH macros in the built-in sandbox editor. Bind automation triggers to run scripts automatically on connection startup (on_startup event) to initialize profiles.
         </p>
       </div>
 
@@ -920,7 +924,7 @@
         </div>
         <h3>Classic Paste Protection</h3>
         <p>
-          Automatically intercepts pasted content, handles copy-on-select clipboard events, and enforces Bracketed Paste Mode to protect you from accidentally running rogue commands.
+          Enforces copy-on-select and classic right-click pasting. Selection right-clicking dynamically copies text, clears highlight, and pastes instantly (MobaXterm style) with Bracketed Paste safety.
         </p>
       </div>
 
@@ -929,9 +933,9 @@
         <div class="feature-icon-wrapper">
           <i data-lucide="folder-search"></i>
         </div>
-        <h3>Multi-Tag Profile Search</h3>
+        <h3>Multi-Tag Sidebar Search</h3>
         <p>
-          Categorize and tag your SSH profiles. The instant sidebar search allows filtering by custom tags and folder categories, automatically expanding directories as you type.
+          Quickly filter connection profiles in the sidebar matching name, host, or custom tags. Select multiple tags in the pills row to auto-expand nested folders instantly.
         </p>
       </div>
 
@@ -940,9 +944,9 @@
         <div class="feature-icon-wrapper">
           <i data-lucide="key"></i>
         </div>
-        <h3>Corporate Vault Integration</h3>
+        <h3>Corporate Vault Integrations</h3>
         <p>
-          Securely pull shared SSH profiles directly from your company's HashiCorp Vault. Authenticate sessions on-demand without locally storing passwords or private keys.
+          Lock corporate host configurations securely behind HashiCorp Vault. Authenticate vault connections using personal sync tokens under a clean, activated license overlay.
         </p>
       </div>
     </div>
@@ -983,7 +987,7 @@
             <span>Tauri & Rust Engine</span>
           </h3>
           <p>
-            FilePilot is built on a highly optimized Tauri foundation, binding a lightning-fast Rust backend with an extensible HTML5/TypeScript frontend. By leveraging native pseudo-terminals (portable-pty), FilePilot minimizes memory footprint while delivering high-throughput raw terminal speed.
+            FilePilot binds a lightweight Rust core with a TypeScript React frontend. By leveraging native pseudo-terminals (portable-pty), FilePilot avoids VM dependencies, resulting in faster startup speeds and lower CPU footprints during high-throughput stdout streaming.
           </p>
           <div class="details-specs">
             <div class="spec-item">
@@ -1008,11 +1012,11 @@
             <span>Cross-Platform Native Shells</span>
           </h3>
           <p>
-            FilePilot is fully compatible with Windows, macOS, and Linux. It auto-detects and integrates with your host operating system's native command interpreters, executing interactive shell programs without virtual machine overhead.
+            FilePilot is compatible with Windows, macOS, and Linux. It hooks directly to your system's native interpreters and supports Serial/Com ports, SSH-2 terminal sessions, and raw socket protocols.
           </p>
           <div class="details-specs">
             <div class="spec-item">
-              <h4>Windows Interpreters</h4>
+              <h4>Windows Shells</h4>
               <p>Powershell Core, CMD, WSL</p>
             </div>
             <div class="spec-item">
@@ -1020,8 +1024,8 @@
               <p>zsh, bash, sh, fish</p>
             </div>
             <div class="spec-item">
-              <h4>SSH Protocol</h4>
-              <p>SSH-2 (RFC 4251 compliant)</p>
+              <h4>Serial Communication</h4>
+              <p>Native SerialPort Builder</p>
             </div>
           </div>
         </div>
@@ -1033,7 +1037,7 @@
             <span>Zero-Knowledge Identity Vaults</span>
           </h3>
           <p>
-            Your profiles and sync parameters are protected with client-side zero-knowledge encryption. Credentials and keys are encrypted locally using AES-256-GCM before being stored in the SQLite application database or synced to personal vaults.
+            Profile configurations and tokens are encrypted client-side using zero-knowledge encryption before being persisted to the SQLite application database. Enterprise profiles can be loaded securely on-demand from corporate identity providers.
           </p>
           <div class="details-specs">
             <div class="spec-item">
@@ -1058,41 +1062,44 @@
   <!-- FAQ Section -->
   <section class="faq-section" id="faq">
     <h2 class="section-title" style="font-size: 2.25rem;">Frequently Asked Questions</h2>
-    <p class="section-desc">Got questions? We've got answers.</p>
+    <p class="section-desc">Got questions about terminal features? We've got answers.</p>
     
     <div class="faq-list">
       <div class="faq-item">
         <button class="faq-trigger" onclick="toggleFaq(event)">
-          <span>What makes FilePilot Shell faster than Electron-based terminals?</span>
+          <span>How do I zoom in and out on individual terminal panes?</span>
           <i data-lucide="chevron-down"></i>
         </button>
         <div class="faq-content">
           <p>
-            Unlike Electron applications that bundle a full Chromium browser process per window, FilePilot is built on Tauri. It leverages Rust's lightweight portable-pty for shell execution and utilizes the native operating system webview, reducing memory idle consumption to under 45 MB.
+            FilePilot Shell supports granular font resizing. Simply focus on a pane and use the keyboard shortcuts:
+            <br>• <strong>Ctrl + '+'</strong> (or <strong>=</strong>) to zoom in (up to size 36).
+            <br>• <strong>Ctrl + '-'</strong> to zoom out (down to size 6).
+            <br>• <strong>Ctrl + '0'</strong> to reset to your default font setting.
           </p>
         </div>
       </div>
 
       <div class="faq-item">
         <button class="faq-trigger" onclick="toggleFaq(event)">
-          <span>How does the Corporate Vault integration work?</span>
+          <span>How does the local tab rearranging work?</span>
           <i data-lucide="chevron-down"></i>
         </button>
         <div class="faq-content">
           <p>
-            It interfaces directly with corporate credential stores like HashiCorp Vault. The client prompts for an access token on connection, retrieves profiles and credentials dynamically over encrypted channels, and clears them from memory immediately when closed.
+            You can drag and drop any tab header in the tab bar. Dragging a tab and dropping it onto another re-orders them immediately inside the panel state, allowing you to organize splits easily.
           </p>
         </div>
       </div>
 
       <div class="faq-item">
         <button class="faq-trigger" onclick="toggleFaq(event)">
-          <span>Are CJK characters and Nerd Font symbols fully supported?</span>
+          <span>Where are the session logs and macro scripts stored?</span>
           <i data-lucide="chevron-down"></i>
         </button>
         <div class="faq-content">
           <p>
-            Yes! By running CJK-safe TextDecoders that preserve unicode stream splits and including pre-built xterm ligature and font layers, FilePilot correctly renders powerline prompts, git branch icons, and East Asian languages without corruption.
+            Session recordings are maintained securely within the SQLite cache database. Saved macro scripts are loaded and saved in the SQLite user configuration store under sandboxed javascript files.
           </p>
         </div>
       </div>
@@ -1210,17 +1217,25 @@
         tabTitleEl.innerHTML = `<i data-lucide="shield"></i> <span>SSH: prod-db-node-1</span>`;
         outputLines.push(
           { text: 'Connecting to production database node: prod-db-node-1.corp.internal...', color: 'var(--text-secondary)' },
-          { text: 'Loading access profiles from HashiCorp Vault integration...', color: 'var(--brand-cyan)' },
+          { text: 'Loading access credentials from HashiCorp Vault secrets endpoint...', color: 'var(--brand-cyan)' },
           { text: 'FilePilot Stateful PTY Console Established', color: 'var(--brand-green)', bold: true },
           { text: 'Welcome to Ubuntu 22.04.3 LTS (GNU/Linux 5.15.0-88-generic x86_64)', color: 'var(--text-primary)' },
           { text: 'dbadmin@prod-db-node-1:~$ ', color: 'var(--brand-cyan)', isNewPrompt: true }
         );
-      } else if (command === 'sync --status') {
+      } else if (command === 'sync --list') {
         outputLines.push(
-          { text: 'Querying FilePilot Sync Manager active groups...', color: 'var(--text-secondary)' },
-          { text: 'Group A: 3 panes assigned [Active - Synced]', color: 'var(--brand-green)' },
-          { text: 'Group B: 0 panes assigned [Idle]', color: 'var(--text-muted)' },
-          { text: 'Sync broadcast latency: 0.12ms', color: 'var(--brand-cyan)' }
+          { text: 'Querying FilePilot Sync Manager active splits...', color: 'var(--text-secondary)' },
+          { text: 'Group A: [Pane 1, Pane 2, Pane 4] (Active Broadcast)', color: 'var(--brand-green)' },
+          { text: 'Group B: [Pane 3] (Idle)', color: 'var(--text-muted)' },
+          { text: 'Sync Group C: [Pane 5] (Idle)', color: 'var(--text-muted)' },
+          { text: 'Broadcast latency: 0.15ms', color: 'var(--brand-cyan)' }
+        );
+      } else if (command === 'macro --run') {
+        outputLines.push(
+          { text: 'Running startup macro: initialize_environment_aliases (on_startup event)...', color: 'var(--brand-cyan)' },
+          { text: 'Setting export TERM=xterm-256color...', color: 'var(--text-secondary)' },
+          { text: 'Sourcing ~/.bashrc and executing LS aliases...', color: 'var(--text-secondary)' },
+          { text: 'Macro automation completed successfully.', color: 'var(--brand-green)' }
         );
       } else if (command === 'sysinfo') {
         outputLines.push(
