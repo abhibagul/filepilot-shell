@@ -69,6 +69,7 @@ interface TunnelInfo {
 
 import { SplitPane } from './SplitPane';
 import { SshMacroEditorTabPane } from './SshMacroEditorTabPane';
+import { WelcomeTabPane } from './WelcomeTabPane';
 import { useTerminalSettingsStore, TERMINAL_THEMES } from '../../stores/terminalSettingsStore';
 import { useShortcutStore, matchShortcut } from '../../stores/shortcutStore';
 import 'xterm/css/xterm.css';
@@ -116,7 +117,7 @@ interface TerminalTab {
     splitSizes?: number[];
     maximizedPaneId?: string;
     isLocal?: boolean;
-    type?: 'terminal' | 'ssh-macro-editor';
+    type?: 'terminal' | 'ssh-macro-editor' | 'welcome';
     sshMacroId?: string;
     paneDirectories?: Record<string, string>;
     isCollabHost?: boolean;
@@ -1652,6 +1653,18 @@ const WhiteboardCanvasComponent = ({
 };
 
 
+interface ChatMessage {
+  id: string;
+  sender: 'user' | 'ai';
+  text: string;
+  command?: string;
+  placeholders?: string[];
+  placeholderValues?: Record<string, string>;
+  params?: Array<{ placeholder: string; desc: string }>;
+  output?: string;
+  timestamp: string;
+}
+
 const PaneAiAssistantComponent = ({ 
   paneId, 
   isWindowsLocal,
@@ -1669,13 +1682,25 @@ const PaneAiAssistantComponent = ({
 }) => {
     const [promptText, setPromptText] = useState('');
     const [loading, setLoading] = useState(false);
-    const [rawSuggestedCmd, setRawSuggestedCmd] = useState<string | null>(null);
-    const [placeholders, setPlaceholders] = useState<string[]>([]);
-    const [placeholderValues, setPlaceholderValues] = useState<Record<string, string>>({});
-    const [suggestedParams, setSuggestedParams] = useState<Array<{ placeholder: string; desc: string }>>([]);
-    const [suggestedOutput, setSuggestedOutput] = useState<string>('');
-    const [_showDetails, _setShowDetails] = useState(false);
-    const [reasoning, _setReasoning] = useState<string>('');
+    
+    // Persistent messages history per pane
+    const [messages, setMessages] = useState<ChatMessage[]>(() => {
+        try {
+            const stored = localStorage.getItem('filepilot_ai_chat_' + paneId);
+            return stored ? JSON.parse(stored) : [];
+        } catch {
+            return [];
+        }
+    });
+
+    useEffect(() => {
+        localStorage.setItem('filepilot_ai_chat_' + paneId, JSON.stringify(messages));
+    }, [messages, paneId]);
+
+    const messagesEndRef = useRef<HTMLDivElement>(null);
+    useEffect(() => {
+        messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+    }, [messages, loading]);
 
     useEffect(() => {
         if (aiPrompt) {
@@ -1690,19 +1715,24 @@ const PaneAiAssistantComponent = ({
             return;
         }
         if (aiPrompt && aiTrigger > 0) {
-            handleGenerate();
+            handleGenerate(aiPrompt);
         }
     }, [aiTrigger]);
 
     const handleGenerate = async (overridePrompt?: string) => {
         const queryToUse = overridePrompt !== undefined ? overridePrompt : promptText;
         if (!queryToUse.trim()) return;
+
+        // Add user query message
+        const userMsg: ChatMessage = {
+            id: crypto.randomUUID(),
+            sender: 'user',
+            text: queryToUse.trim(),
+            timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+        };
+        setMessages(prev => [...prev, userMsg]);
+        setPromptText('');
         setLoading(true);
-        setRawSuggestedCmd(null);
-        setPlaceholders([]);
-        setPlaceholderValues({});
-        setSuggestedParams([]);
-        setSuggestedOutput('');
 
         // Short-term memory pronoun substitution
         let resolvedPrompt = queryToUse.trim();
@@ -1723,9 +1753,9 @@ const PaneAiAssistantComponent = ({
 
         let localParams: Array<{ placeholder: string; desc: string }> = [];
         let localOutput = '';
+        let cmdOutput = '';
 
         try {
-            let cmdOutput = '';
             if (provider === 'ollama') {
                 const res = await fetch(`${ollamaEndpoint}/api/generate`, {
                     method: 'POST',
@@ -1787,24 +1817,31 @@ const PaneAiAssistantComponent = ({
                 localParams = explainCommandFlags(cmdOutput);
             }
 
-            setRawSuggestedCmd(cmdOutput);
-            setSuggestedParams(localParams);
-            setSuggestedOutput(localOutput);
-
             // Parse placeholders and pre-populate them
             const placeholderKeywords = ['folder_name', 'file.txt', 'file_name', 'archive.tar.gz', 'archive.zip', 'container_name', 'branch_name', 'process_name', 'service_name', 'google.com', 'username', 'pattern', '3000'];
-            const found: string[] = [];
-            const initialVals: Record<string, string> = {};
+            const foundPlaceholders: string[] = [];
+            const initialPlaceholderVals: Record<string, string> = {};
             const autoExtracted = autoExtractEntities(resolvedPrompt, cmdOutput);
 
             for (const placeholder of placeholderKeywords) {
                 if (cmdOutput.includes(placeholder)) {
-                    found.push(placeholder);
-                    initialVals[placeholder] = autoExtracted[placeholder] || placeholder;
+                    foundPlaceholders.push(placeholder);
+                    initialPlaceholderVals[placeholder] = autoExtracted[placeholder] || placeholder;
                 }
             }
-            setPlaceholders(found);
-            setPlaceholderValues(initialVals);
+
+            const aiMsg: ChatMessage = {
+                id: crypto.randomUUID(),
+                sender: 'ai',
+                text: 'Here is the recommended terminal command:',
+                command: cmdOutput,
+                placeholders: foundPlaceholders,
+                placeholderValues: initialPlaceholderVals,
+                params: localParams,
+                output: localOutput,
+                timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+            };
+            setMessages(prev => [...prev, aiMsg]);
 
             // Save to memory if matched
             if (cmdOutput.includes('mkdir -p ')) {
@@ -1825,241 +1862,317 @@ const PaneAiAssistantComponent = ({
             }
 
         } catch (err: any) {
-            setRawSuggestedCmd(`echo "AI Generation Failed: ${err.toString()}"`);
+            const errorMsg: ChatMessage = {
+                id: crypto.randomUUID(),
+                sender: 'ai',
+                text: `Generation failed: ${err.toString()}`,
+                command: `echo "AI Generation Failed: ${err.toString()}"`,
+                timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+            };
+            setMessages(prev => [...prev, errorMsg]);
         } finally {
             setLoading(false);
         }
     };
 
-    // Compute live final command
-    let finalCmd = rawSuggestedCmd || '';
-    if (rawSuggestedCmd) {
-        for (const [key, value] of Object.entries(placeholderValues)) {
-            if (value.trim()) {
-                finalCmd = finalCmd.split(key).join(value.trim());
-            }
-        }
-    }
-
-    const handleAction = (execute: boolean) => {
-        if (!finalCmd) return;
-        const payload = finalCmd + (execute ? '\r' : '');
+    const handleAction = (cmdText: string, execute: boolean) => {
+        if (!cmdText) return;
+        const payload = cmdText + (execute ? '\r' : '');
         const bytes = Array.from(new TextEncoder().encode(payload));
         invoke('write_ssh_input', { tabId: paneId, data: bytes }).catch((err) => {
             console.error("Direct pane run failed:", err);
         });
     };
 
+    const updateMessagePlaceholder = (msgId: string, placeholder: string, value: string) => {
+        setMessages(prev => prev.map(msg => {
+            if (msg.id === msgId) {
+                return {
+                    ...msg,
+                    placeholderValues: {
+                        ...(msg.placeholderValues || {}),
+                        [placeholder]: value
+                    }
+                };
+            }
+            return msg;
+        }));
+    };
+
     return (
-        <div className="flex flex-col gap-3 h-full" >
-            {/* Search Box / Chat Bar */}
-            <div className="relative flex items-center bg-[#020617]/90 border border-slate-800/80 rounded-xl p-1 px-2.5 focus-within:border-emerald-500/50 focus-within:shadow-[0_0_15px_rgba(16,185,129,0.12)] transition-all duration-300">
-                <input
-                    type="text"
-                    placeholder="Ask AI Copilot..."
-                    value={promptText}
-                    onChange={(e) => setPromptText(e.target.value)}
-                    onKeyDown={(e) => {
-                        if (e.key === 'Enter') {
-                            if (e.ctrlKey) {
-                                e.preventDefault();
-                                handleAction(e.shiftKey ? false : true);
-                            } else {
-                                handleGenerate();
-                            }
-                        } else if (e.ctrlKey && e.altKey && e.key.toLowerCase() === 'c') {
-                            e.preventDefault();
-                            navigator.clipboard.writeText(finalCmd);
-                            alert('Copied suggestion to clipboard!');
-                        }
-                    }}
-                    className="flex-1 bg-transparent text-slate-100 text-xs focus:outline-none font-medium pr-8"
-                />
-                <button
-                    onClick={() => handleGenerate()}
-                    disabled={loading}
-                    className="absolute right-1 px-2.5 py-1 rounded-lg bg-gradient-to-br from-emerald-500 to-teal-600 hover:from-emerald-400 hover:to-teal-500 text-white border-none cursor-pointer flex items-center justify-center disabled:opacity-50 transition-all hover:scale-105 active:scale-95 shrink-0 shadow-md shadow-emerald-500/10"
-                >
-                    {loading ? <Loader2 size={11} className="animate-spin" /> : <Send size={11} />}
-                </button>
-            </div>
-
-            <div className="flex items-center gap-1.5 px-0.5 select-none justify-between">
-                <label className="flex items-center gap-2 cursor-pointer group">
-                    <input
-                        type="checkbox"
-                        checked={includeHistory}
-                        onChange={(e) => setIncludeHistory(e.target.checked)}
-                        className="rounded border-slate-800 text-emerald-500 focus:ring-emerald-500/30 bg-slate-950 h-3.5 w-3.5 cursor-pointer accent-emerald-500"
-                    />
-                    <span className="text-[8.5px] font-bold text-slate-500 group-hover:text-slate-400 uppercase tracking-widest transition-colors">
-                        Include History (50 lines)
-                    </span>
-                </label>
-            </div>
-
-            {loading && (
-                <AiThinkingSimulator prompt={promptText} />
-            )}
-
-            {/* Suggestions Chips (only when not loading and no command is generated yet) */}
-            {!loading && !rawSuggestedCmd && (
-                <div className="space-y-2 select-none animate-fade-in mt-1 text-left">
-                    <span className="text-[8px] font-extrabold text-slate-500 uppercase tracking-wider block mb-1">
-                        Quick Operations:
-                    </span>
-                    <div className="flex flex-col gap-2">
-                        {[
-                            { label: 'Show system resources', query: 'show cpu and memory load' },
-                            { label: 'Find large files (>100MB)', query: 'find files larger than 100MB' },
-                            { label: 'Inspect listening TCP ports', query: 'show all listening network ports' }
-                        ].map((chip, idx) => (
-                            <button
-                                key={idx}
-                                type="button"
-                                onClick={() => {
-                                    setPromptText(chip.query);
-                                    handleGenerate(chip.query);
-                                }}
-                                className="w-full text-left px-3 py-2 bg-slate-900/30 hover:bg-slate-900/60 border border-slate-800/80 hover:border-emerald-500/40 rounded-xl text-[10px] text-slate-355 hover:text-emerald-400 transition-all flex items-center gap-2 cursor-pointer font-medium hover:translate-x-0.5 transform"
-                            >
-                                <Send size={9} className="text-emerald-500/50" />
-                                <span>{chip.label}</span>
-                            </button>
-                        ))}
+        <div className="flex flex-col gap-3 h-full select-text min-h-0" >
+            {/* Header Branding */}
+            <div className="flex items-center justify-between pb-2 border-b border-slate-800/80 mb-0.5 select-none shrink-0">
+                <div className="flex items-center gap-2">
+                    {/* Animated Pulsing Gradient AI Orb */}
+                    <div className="relative flex items-center justify-center w-7 h-7">
+                        <div className="absolute inset-0 rounded-full bg-gradient-to-tr from-emerald-500/20 to-cyan-500/20 animate-pulse blur-sm" />
+                        <div className="absolute w-5 h-5 rounded-full bg-gradient-to-br from-emerald-500 via-teal-500 to-cyan-600 animate-spin" style={{ animationDuration: '6s' }} />
+                        <div className="absolute w-2.5 h-2.5 rounded-full bg-[#050b14] border border-white/20 flex items-center justify-center shadow-inner">
+                            <div className="w-1 h-1 rounded-full bg-emerald-400 shadow-[0_0_6px_#34d399]" />
+                        </div>
+                    </div>
+                    <div className="flex flex-col text-left">
+                        <span className="text-[10px] font-black uppercase tracking-wider text-slate-200">
+                            Aether AI Assistant
+                        </span>
+                        <span className="text-[7.5px] font-bold text-emerald-400 uppercase tracking-widest leading-none">
+                            Interactive Session Workspace
+                        </span>
                     </div>
                 </div>
-            )}
+                {messages.length > 0 && (
+                    <button
+                        onClick={() => {
+                            if (confirm("Clear chat history?")) {
+                                setMessages([]);
+                            }
+                        }}
+                        title="Clear history log"
+                        className="px-2 py-1 bg-slate-900/50 hover:bg-red-950/20 border border-slate-800 hover:border-red-900/30 text-slate-400 hover:text-red-400 rounded-lg text-[8px] font-extrabold uppercase tracking-wider transition-all cursor-pointer flex items-center gap-1"
+                    >
+                        <Trash2 size={9} />
+                        <span>Clear</span>
+                    </button>
+                )}
+            </div>
 
-            {/* Suggested Output layout */}
-            {rawSuggestedCmd && (
-                <div className="space-y-3 mt-1 animate-fade-in text-left">
-                    {/* Conversation Bubble: User query */}
-                    <div className="flex gap-1.5 justify-end">
-                        <div className="bg-slate-900/80 border border-slate-800/60 rounded-2xl rounded-tr-none px-3 py-1.5 text-[10.5px] text-slate-350 font-medium max-w-[85%] select-text">
-                            {promptText}
+            {/* Scrollable Conversation Stream */}
+            <div className="flex-1 overflow-y-auto pr-1 space-y-4 scrollbar-thin scrollbar-thumb-slate-800 scrollbar-track-transparent min-h-0" style={{ contentVisibility: 'auto' }}>
+                {messages.length === 0 && (
+                    <div className="py-6 px-4 text-center space-y-5 animate-fade-in select-none">
+                        <div className="max-w-[85%] mx-auto bg-slate-900/10 border border-slate-900 p-4 rounded-2xl space-y-2">
+                            <Sparkles className="w-5 h-5 mx-auto text-emerald-400/80 animate-pulse" />
+                            <p className="text-[10px] text-slate-400 leading-relaxed font-medium">
+                                Direct connection established. Ask me to construct shell commands, format directories, inspect connections, or automate diagnostic tasks.
+                            </p>
+                        </div>
+                        
+                        {/* Quick Chips suggestions */}
+                        <div className="space-y-2 text-left">
+                            <span className="text-[8px] font-extrabold text-slate-500 uppercase tracking-wider block mb-1 text-center">
+                                Suggested Operations
+                            </span>
+                            <div className="flex flex-col gap-2 max-w-[90%] mx-auto">
+                                {[
+                                    { label: 'Show system resources', query: 'show cpu and memory load' },
+                                    { label: 'Find large files (>100MB)', query: 'find files larger than 100MB' },
+                                    { label: 'Inspect listening TCP ports', query: 'show all listening network ports' }
+                                ].map((chip, idx) => (
+                                    <button
+                                        key={idx}
+                                        type="button"
+                                        onClick={() => {
+                                            handleGenerate(chip.query);
+                                        }}
+                                        className="w-full text-left px-3.5 py-2 bg-slate-900/20 hover:bg-slate-900/50 border border-slate-850 hover:border-emerald-500/30 rounded-xl text-[10px] text-slate-350 hover:text-emerald-400 transition-all flex items-center gap-2 cursor-pointer font-medium hover:translate-x-0.5 transform"
+                                    >
+                                        <Send size={9} className="text-emerald-500/50" />
+                                        <span>{chip.label}</span>
+                                    </button>
+                                ))}
+                            </div>
                         </div>
                     </div>
+                )}
 
-                    {/* Conversation Bubble: Copilot recommendation */}
-                    <div className="bg-slate-950/40 border border-emerald-500/10 rounded-2xl p-3.5 shadow-[0_0_25px_rgba(0,184,87,0.02)] space-y-3">
-                        {/* Card Header */}
-                        <div className="flex items-center gap-1.5 border-b border-slate-900 pb-2">
-                            <Sparkles size={11} className="text-emerald-400 animate-pulse" />
-                            <span className="text-[9px] font-bold uppercase tracking-widest text-slate-400">
-                                Copilot Suggestion
-                            </span>
-                        </div>
-
-                        {/* Reasoning Chain */}
-                        {reasoning && (
-                            <div className="space-y-1">
-                                <div className="flex items-center gap-1 text-[7.5px] font-bold uppercase tracking-wider text-slate-500">
-                                    <Brain size={10} className="text-purple-400" />
-                                    <span>Reasoning Chain</span>
+                {messages.map((msg) => {
+                    if (msg.sender === 'user') {
+                        return (
+                            <div key={msg.id} className="flex gap-2 justify-end animate-fade-in text-left">
+                                <div className="bg-[#0b132b]/80 border border-slate-800/80 rounded-2xl rounded-tr-none px-3.5 py-2 text-[10.5px] text-slate-200 font-medium max-w-[85%] shadow-sm shadow-black/10 select-text leading-relaxed">
+                                    {msg.text}
                                 </div>
-                                <p className="text-slate-400 font-mono text-[8px] leading-normal whitespace-pre-wrap pl-2 border-l-2 border-purple-500/35">
-                                    {reasoning}
-                                </p>
                             </div>
-                        )}
+                        );
+                    }
 
-                        {/* Glowing Code Block Styled Like a Tabbed Terminal */}
-                        <div className="rounded-xl overflow-hidden border border-slate-800 bg-[#020617] select-all">
-                            <div className="flex items-center justify-between bg-slate-950 px-3 py-1.5 border-b border-slate-900">
-                                <div className="flex items-center gap-1.5 text-[8.5px] font-bold font-mono text-slate-400">
-                                    <FileCode size={10} className="text-emerald-400" />
-                                    <span>{isWindowsLocal ? 'POWERSHELL' : 'BASH'}</span>
+                    // Calculate display final command live for this message
+                    let displayCmd = msg.command || '';
+                    if (msg.placeholders && msg.placeholderValues) {
+                        for (const [key, value] of Object.entries(msg.placeholderValues)) {
+                            if (value.trim()) {
+                                displayCmd = displayCmd.split(key).join(value.trim());
+                            }
+                        }
+                    }
+
+                    return (
+                        <div key={msg.id} className="bg-slate-950/40 border border-emerald-500/5 rounded-2xl p-3.5 shadow-[0_0_25px_rgba(0,184,87,0.01)] space-y-3 animate-fade-in text-left">
+                            {/* Card Header */}
+                            <div className="flex items-center justify-between border-b border-slate-900/80 pb-2">
+                                <div className="flex items-center gap-1.5">
+                                    <Sparkles size={11} className="text-emerald-400 animate-pulse" />
+                                    <span className="text-[9px] font-bold uppercase tracking-widest text-slate-400">
+                                        Aether Assistant recommendation
+                                    </span>
                                 </div>
+                                <span className="text-[7.5px] font-bold text-slate-600 tracking-wider">
+                                    {msg.timestamp}
+                                </span>
+                            </div>
+
+                            {/* Suggested Command Block */}
+                            {msg.command && (
+                                <div className="rounded-xl overflow-hidden border border-slate-800 bg-[#020617] select-all">
+                                    <div className="flex items-center justify-between bg-slate-950 px-3 py-1.5 border-b border-slate-900">
+                                        <div className="flex items-center gap-1.5 text-[8.5px] font-bold font-mono text-slate-400">
+                                            <FileCode size={10} className="text-emerald-400" />
+                                            <span>{isWindowsLocal ? 'POWERSHELL' : 'BASH'}</span>
+                                        </div>
+                                        <button
+                                            onClick={() => {
+                                                navigator.clipboard.writeText(displayCmd);
+                                                alert('Copied suggestion to clipboard!');
+                                            }}
+                                            title="Copy command code"
+                                            className="p-1 hover:bg-slate-900 rounded-md text-slate-400 hover:text-slate-200 transition-colors border-none bg-transparent cursor-pointer inline-flex items-center justify-center"
+                                        >
+                                            <Copy size={10} />
+                                        </button>
+                                    </div>
+                                    <pre className="p-3 font-mono text-emerald-400 text-[10.5px] bg-[#020617] whitespace-pre-wrap max-h-24 overflow-y-auto leading-relaxed text-left scrollbar-thin scrollbar-thumb-slate-800 scrollbar-track-transparent">
+                                        {displayCmd}
+                                    </pre>
+                                </div>
+                            )}
+
+                            {/* Placeholders Editor */}
+                            {msg.placeholders && msg.placeholders.length > 0 && (
+                                <div className="bg-slate-950/80 border border-slate-900 p-2.5 rounded-xl flex flex-col gap-2 text-[9px]">
+                                    <div className="text-[7.5px] text-slate-400 font-extrabold uppercase select-none tracking-wider">
+                                        Configure Parameters:
+                                    </div>
+                                    {msg.placeholders.map(p => (
+                                        <div key={p} className="flex items-center gap-2">
+                                            <span className="text-slate-400 font-semibold font-mono lowercase shrink-0">
+                                                {p.replace(/_/g, ' ')}:
+                                            </span>
+                                            <input
+                                                type="text"
+                                                value={msg.placeholderValues?.[p] || ''}
+                                                onChange={(e) => updateMessagePlaceholder(msg.id, p, e.target.value)}
+                                                className="flex-1 bg-slate-900/50 border border-slate-850 text-slate-200 px-2 py-1 rounded-lg text-[9px] focus:outline-none focus:border-emerald-500/50 font-medium"
+                                            />
+                                        </div>
+                                    ))}
+                                </div>
+                            )}
+
+                            {/* Parameter Breakdown */}
+                            {msg.params && msg.params.length > 0 && (
+                                <div className="bg-slate-950 border border-slate-900 p-2.5 rounded-xl flex flex-col gap-1.5 text-[8.5px]">
+                                    <div className="text-[7.5px] text-emerald-400/90 font-extrabold uppercase select-none tracking-wider mb-0.5">
+                                        Parameter breakdown
+                                    </div>
+                                    {msg.params.map((param, idx) => (
+                                        <div key={idx} className="flex gap-1.5 items-start leading-normal">
+                                            <span className="text-emerald-400 font-bold font-mono shrink-0">
+                                                {param.placeholder}:
+                                            </span>
+                                            <span className="text-slate-350 font-medium">
+                                                {param.desc}
+                                            </span>
+                                        </div>
+                                    ))}
+                                </div>
+                            )}
+
+                            {/* Example Output */}
+                            {msg.output && (
+                                <div className="bg-slate-950 border border-slate-900 p-2.5 rounded-xl flex flex-col gap-1.5 text-[8.5px] font-mono">
+                                    <div className="text-[7.5px] text-emerald-400/90 font-extrabold uppercase select-none tracking-wider mb-0.5">
+                                        Example Output
+                                    </div>
+                                    <pre className="text-slate-400 text-[8.5px] whitespace-pre overflow-x-auto max-h-24 leading-snug bg-slate-900/20 p-2 rounded border border-emerald-950/20 scrollbar-thin">
+                                        {msg.output}
+                                    </pre>
+                                </div>
+                            )}
+
+                            {/* Action Buttons */}
+                            <div className="flex gap-2 justify-end pt-1">
                                 <button
-                                    onClick={() => {
-                                        navigator.clipboard.writeText(finalCmd);
-                                        alert('Copied suggestion to clipboard!');
-                                    }}
-                                    title="Copy code"
-                                    className="p-1 hover:bg-slate-900 rounded-md text-slate-400 hover:text-slate-200 transition-colors border-none bg-transparent cursor-pointer inline-flex items-center justify-center"
+                                    onClick={() => handleAction(displayCmd, false)}
+                                    className="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-slate-300 border border-slate-800/80 cursor-pointer text-[9.5px] uppercase font-bold flex items-center gap-1.5 transition-all hover:scale-[1.02] active:scale-[0.98]"
                                 >
-                                    <Copy size={10} />
+                                    <FileCode size={10} />
+                                    <span>Paste</span>
+                                </button>
+                                <button
+                                    onClick={() => handleAction(displayCmd, true)}
+                                    className="px-3.5 py-1.5 rounded-lg bg-gradient-to-r from-emerald-500 to-teal-600 hover:from-emerald-400 hover:to-teal-500 text-white border-none cursor-pointer text-[9.5px] uppercase font-bold flex items-center gap-1.5 transition-all shadow-md shadow-emerald-500/10 hover:scale-[1.02] active:scale-[0.98]"
+                                >
+                                    <Play size={10} />
+                                    <span>Run</span>
                                 </button>
                             </div>
-                            <pre className="p-3 font-mono text-emerald-400 text-[10.5px] bg-[#020617] whitespace-pre-wrap max-h-24 overflow-y-auto leading-relaxed text-left scrollbar-thin scrollbar-thumb-slate-800 scrollbar-track-transparent">
-                                {finalCmd}
-                            </pre>
                         </div>
+                    );
+                })}
 
-                        {/* Dynamic Parameters Input Form */}
-                        {placeholders.length > 0 && (
-                            <div className="bg-slate-950 border border-slate-900 p-2.5 rounded-xl flex flex-col gap-2 text-[9px]">
-                                <div className="text-[7.5px] text-slate-400 font-extrabold uppercase select-none tracking-wider">
-                                    Parameters Setup:
-                                </div>
-                                {placeholders.map(p => (
-                                    <div key={p} className="flex items-center gap-2">
-                                        <span className="text-slate-400 font-semibold font-mono lowercase">
-                                            {p.replace(/_/g, ' ')}:
-                                        </span>
-                                        <input
-                                            type="text"
-                                            value={placeholderValues[p] || ''}
-                                            onChange={(e) => setPlaceholderValues(prev => ({ ...prev, [p]: e.target.value }))}
-                                            className="flex-1 bg-slate-900/50 border border-slate-800 text-slate-200 px-2 py-1 rounded-lg text-[9px] focus:outline-none focus:border-emerald-500/50 font-medium"
-                                        />
-                                    </div>
-                                ))}
-                            </div>
-                        )}
+                {loading && (
+                    <AiThinkingSimulator prompt={promptText} />
+                )}
 
-                        {/* Parameter Breakdown */}
-                        {suggestedParams.length > 0 && (
-                            <div className="bg-slate-950 border border-slate-900 p-2.5 rounded-xl flex flex-col gap-1.5 text-[8.5px]">
-                                <div className="text-[7.5px] text-emerald-400 font-extrabold uppercase select-none tracking-wider mb-0.5">
-                                    Parameter Breakdown
-                                </div>
-                                {suggestedParams.map((param, idx) => (
-                                    <div key={idx} className="flex gap-1.5 items-start leading-normal">
-                                        <span className="text-emerald-400 font-bold font-mono shrink-0">
-                                            {param.placeholder}:
-                                        </span>
-                                        <span className="text-slate-300 font-medium">
-                                            {param.desc}
-                                        </span>
-                                    </div>
-                                ))}
-                            </div>
-                        )}
+                <div ref={messagesEndRef} />
+            </div>
 
-                        {/* Example Output */}
-                        {suggestedOutput && (
-                            <div className="bg-slate-950 border border-slate-900 p-2.5 rounded-xl flex flex-col gap-1.5 text-[8.5px] font-mono">
-                                <div className="text-[7.5px] text-emerald-400 font-extrabold uppercase select-none tracking-wider mb-0.5">
-                                    Example Output
-                                </div>
-                                <pre className="text-slate-400 text-[8.5px] whitespace-pre overflow-x-auto max-h-24 leading-snug bg-slate-900/20 p-2 rounded border border-emerald-950/20">
-                                    {suggestedOutput}
-                                </pre>
-                            </div>
-                        )}
-
-                        {/* Action Buttons */}
-                        <div className="flex gap-2 justify-end pt-1">
-                            <button
-                                onClick={() => handleAction(false)}
-                                className="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-slate-300 border border-slate-800/80 cursor-pointer text-[9.5px] uppercase font-bold flex items-center gap-1.5 transition-all hover:scale-[1.02] active:scale-[0.98]"
-                            >
-                                <FileCode size={10} />
-                                <span>Paste</span>
-                            </button>
-                            <button
-                                onClick={() => handleAction(true)}
-                                className="px-3.5 py-1.5 rounded-lg bg-gradient-to-r from-emerald-500 to-teal-600 hover:from-emerald-400 hover:to-teal-500 text-white border-none cursor-pointer text-[9.5px] uppercase font-bold flex items-center gap-1.5 transition-all shadow-md shadow-emerald-500/10 hover:scale-[1.02] active:scale-[0.98]"
-                            >
-                                <Play size={10} />
-                                <span>Run</span>
-                            </button>
-                        </div>
-                    </div>
+            {/* Bottom Input Area */}
+            <div className="space-y-2 shrink-0">
+                <div className="relative flex items-center bg-[#020617]/90 border border-slate-800/80 rounded-xl p-1 px-2.5 focus-within:border-emerald-500/50 focus-within:shadow-[0_0_15px_rgba(16,185,129,0.12)] transition-all duration-300">
+                    <input
+                        type="text"
+                        placeholder="Ask Aether shell assistant..."
+                        value={promptText}
+                        onChange={(e) => setPromptText(e.target.value)}
+                        onKeyDown={(e) => {
+                            if (e.key === 'Enter') {
+                                if (e.ctrlKey) {
+                                    e.preventDefault();
+                                    // Run the last recommendation if ctrl+enter is pressed with empty text
+                                    const lastAiMsg = [...messages].reverse().find(m => m.sender === 'ai' && m.command);
+                                    if (lastAiMsg) {
+                                        let finalC = lastAiMsg.command || '';
+                                        if (lastAiMsg.placeholders && lastAiMsg.placeholderValues) {
+                                            for (const [key, value] of Object.entries(lastAiMsg.placeholderValues)) {
+                                                if (value.trim()) {
+                                                    finalC = finalC.split(key).join(value.trim());
+                                                }
+                                            }
+                                        }
+                                        handleAction(finalC, e.shiftKey ? false : true);
+                                    }
+                                } else {
+                                    handleGenerate();
+                                }
+                            }
+                        }}
+                        className="flex-1 bg-transparent text-slate-100 text-xs focus:outline-none font-medium pr-8"
+                    />
+                    <button
+                        onClick={() => handleGenerate()}
+                        disabled={loading}
+                        className="absolute right-1 px-2.5 py-1 rounded-lg bg-gradient-to-br from-emerald-500 to-teal-600 hover:from-emerald-400 hover:to-teal-500 text-white border-none cursor-pointer flex items-center justify-center disabled:opacity-50 transition-all hover:scale-105 active:scale-95 shrink-0 shadow-md shadow-emerald-500/10"
+                    >
+                        {loading ? <Loader2 size={11} className="animate-spin" /> : <Send size={11} />}
+                    </button>
                 </div>
-            )}
+
+                <div className="flex items-center gap-1.5 px-0.5 select-none justify-between">
+                    <label className="flex items-center gap-2 cursor-pointer group">
+                        <input
+                            type="checkbox"
+                            checked={includeHistory}
+                            onChange={(e) => setIncludeHistory(e.target.checked)}
+                            className="rounded border-slate-800 text-emerald-500 focus:ring-emerald-500/30 bg-slate-950 h-3.5 w-3.5 cursor-pointer accent-emerald-500"
+                        />
+                        <span className="text-[8.5px] font-bold text-slate-500 group-hover:text-slate-400 uppercase tracking-widest transition-colors">
+                            Include Context History (50 lines)
+                        </span>
+                    </label>
+                </div>
+            </div>
         </div>
     );
 };
@@ -2965,38 +3078,69 @@ export function SshTerminalPanel() {
                     activePaneId: tabId,
                     protocol: lastConnectRequest.protocol.toLowerCase() === 'sftp' ? 'ssh' : lastConnectRequest.protocol.toLowerCase() as any,
                     options: lastConnectRequest.options || undefined,
+                    type: 'terminal',
                 };
                 setActiveTabId(tabId);
                 setShowSettings(false);
+                const activeTabObj = prev.find(t => t.id === activeTabId);
+                if (activeTabObj && activeTabObj.type === 'welcome') {
+                    return prev.map(t => t.id === activeTabId ? newTab : t);
+                }
                 return [...prev, newTab];
             });
         } else if (tabs.length === 0) {
-            // Spawn empty default tab if no active sftp connection is present and tabs are empty
+            // Spawn default Welcome tab if tabs are empty
             const tabId = crypto.randomUUID();
             const newTab: TerminalTab = {
                 id: tabId,
-                name: 'New Session',
+                name: 'Welcome',
                 host: '',
                 port: '22',
                 user: 'root',
                 pass: '',
-                connectionStatus: 'disconnected',
+                connectionStatus: 'connected',
                 currentDir: '~',
                 layout: 'single',
                 panes: [tabId],
                 activePaneId: tabId,
+                type: 'welcome',
             };
             setTabs([newTab]);
             setActiveTabId(tabId);
-            setShowSettings(true);
+            setShowSettings(false);
         }
     }, [lastConnectRequest]);
 
     // Sync state helpers
     const updateTabStatus = (tabId: string, status: 'connected' | 'disconnected' | 'connecting') => {
-        setTabs((prev) =>
-            prev.map((t) => (t.id === tabId ? { ...t, connectionStatus: status } : t))
-        );
+        setTabs((prev) => {
+            const updated = prev.map((t) => (t.id === tabId ? { ...t, connectionStatus: status } : t));
+            if (status === 'connected') {
+                const connectedTab = updated.find(t => t.id === tabId);
+                if (connectedTab && !connectedTab.isLocal && connectedTab.type !== 'welcome' && connectedTab.type !== 'ssh-macro-editor') {
+                    try {
+                        const recentStr = localStorage.getItem('filepilot_recent_connections') || '[]';
+                        const recents = JSON.parse(recentStr);
+                        const filtered = recents.filter((r: any) => !(r.host === connectedTab.host && r.port === connectedTab.port && r.user === connectedTab.user && r.protocol === connectedTab.protocol));
+                        const newRecent = {
+                            name: connectedTab.name || `${connectedTab.user}@${connectedTab.host}`,
+                            protocol: connectedTab.protocol || 'ssh',
+                            host: connectedTab.host,
+                            port: connectedTab.port,
+                            user: connectedTab.user,
+                            pass: connectedTab.pass,
+                            options: connectedTab.options,
+                            timestamp: Date.now()
+                        };
+                        const nextRecents = [newRecent, ...filtered].slice(0, 10);
+                        localStorage.setItem('filepilot_recent_connections', JSON.stringify(nextRecents));
+                    } catch (err) {
+                        console.warn('Failed to save recent connection:', err);
+                    }
+                }
+            }
+            return updated;
+        });
     };
 
     const updateTabDirectory = (tabId: string, dir: string, paneId?: string) => {
@@ -4647,9 +4791,14 @@ const handleOpenLocalTerminal = () => {
             panes: [tabId],
             activePaneId: tabId,
             isLocal: true,
+            type: 'terminal',
         };
         setActiveTabId(tabId);
         setShowSettings(false);
+        const activeTabObj = prev.find(t => t.id === activeTabId);
+        if (activeTabObj && activeTabObj.type === 'welcome') {
+            return prev.map(t => t.id === activeTabId ? newTab : t);
+        }
         return [...prev, newTab];
     });
 };
@@ -4720,20 +4869,21 @@ const handleAddTab = () => {
     const tabId = crypto.randomUUID();
     const newTab: TerminalTab = {
         id: tabId,
-        name: 'New Session',
-        host: lastConnectRequest?.host || '',
-        port: lastConnectRequest?.protocol.toLowerCase() === 'sftp' ? String(lastConnectRequest.port || 22) : '22',
-        user: lastConnectRequest?.username || 'root',
-        pass: lastConnectRequest?.password || '',
-        connectionStatus: 'disconnected',
+        name: 'Welcome',
+        host: '',
+        port: '22',
+        user: 'root',
+        pass: '',
+        connectionStatus: 'connected',
         currentDir: '~',
         layout: 'single',
         panes: [tabId],
         activePaneId: tabId,
+        type: 'welcome',
     };
     setTabs([...tabs, newTab]);
     setActiveTabId(tabId);
-    setShowSettings(true);
+    setShowSettings(false);
 };
 
 const handleOpenMacroEditor = (macroId: string, macroLabel: string) => {
@@ -4810,6 +4960,7 @@ const handleApplySettings = () => {
                     user: isLocalEdit ? '' : sshUser,
                     pass: isLocalEdit ? '' : sshPass,
                     isLocal: isLocalEdit,
+                    type: 'terminal',
                     protocol: isLocalEdit ? 'local' : terminalProtocol,
                     name: isLocalEdit
                         ? 'Local Shell'
@@ -6876,10 +7027,11 @@ const handleToggleMaximizePane = (paneId: string) => {
                         <div
                 key= { tab.id }
                     onClick = {() => setActiveTabId(tab.id)}
-onDoubleClick = {() => {
-    setEditingTabId(tab.id);
-    setEditTabValue(tab.name);
-}}
+                    onDoubleClick = {() => {
+                        if (tab.type === 'welcome') return;
+                        setEditingTabId(tab.id);
+                        setEditTabValue(tab.name);
+                    }}
 className = {`group relative flex items-center gap-2 px-3 py-1.5 rounded-lg border transition-all duration-150 cursor-pointer ${isActive
     ? 'bg-[#001e2b] border-[#00b857]/45 text-[#00b857]'
     : 'bg-[#00121a]/60 border-slate-900 text-slate-400 hover:text-slate-200 hover:bg-[#001721]'
@@ -6889,15 +7041,16 @@ className = {`group relative flex items-center gap-2 px-3 py-1.5 rounded-lg bord
 {
     tab.type === 'ssh-macro-editor' ? (
         <FileCode size= { 10} className = "text-[#00b857] shrink-0" />
-                ) : (
+    ) : tab.type === 'welcome' ? (
+        <TermIcon size= { 10} className = "text-emerald-400 shrink-0" />
+    ) : (
         <span className= {`h-1.5 w-1.5 rounded-full ${tab.connectionStatus === 'connected'
             ? 'bg-emerald-400 animate-pulse'
             : tab.connectionStatus === 'connecting'
                 ? 'bg-amber-450 animate-pulse'
                 : 'bg-red-400'
-            }`
-} />
-                )}
+            }`} />
+    )}
 
 {
     isEditing ? (
@@ -8451,6 +8604,56 @@ className = "px-3.5 py-1.5 bg-[#00b857] hover:bg-[#009b46] text-white text-[9px]
 {
     activeTab?.type === 'ssh-macro-editor' ? (
         <SshMacroEditorTabPane key= { activeTabId } tab = { activeTab } />
+      ) : activeTab?.type === 'welcome' ? (
+        <WelcomeTabPane
+            key={ activeTabId }
+            onConnectProfile={(profile) => {
+                const termProtocol = profile.options?.terminal_protocol || (['ssh', 'telnet', 'rlogin', 'raw', 'serial', 'local'].includes(profile.protocol) ? profile.protocol : null);
+                if (termProtocol) {
+                    useConnectionStore.setState({
+                      lastConnectRequest: {
+                        protocol: termProtocol as any,
+                        host: profile.host,
+                        port: profile.port,
+                        username: profile.username || 'root',
+                        password: profile.credential_id || undefined,
+                        options: profile.options,
+                        requestId: crypto.randomUUID(),
+                      }
+                    });
+                } else {
+                    useConnectionStore.getState().connect({
+                        protocol: profile.protocol,
+                        host: profile.host,
+                        port: profile.port,
+                        username: profile.username || 'root',
+                        password: profile.credential_id || undefined,
+                        options: profile.options,
+                    }, profile.id).catch(e => {
+                        console.error('Connection failed:', e);
+                    });
+                }
+            }}
+            onConnectLocal={() => {
+                handleOpenLocalTerminal();
+            }}
+            onConnectRecent={(recent) => {
+                useConnectionStore.setState({
+                    lastConnectRequest: {
+                        protocol: recent.protocol as any,
+                        host: recent.host,
+                        port: recent.port,
+                        username: recent.user || recent.username || '',
+                        password: recent.pass || recent.password || undefined,
+                        options: recent.options,
+                        requestId: crypto.randomUUID(),
+                    }
+                });
+            }}
+            onOpenSettings={() => {
+                setShowSettings(true);
+            }}
+        />
       ) : (
         <div id= "ssh-terminal-workspace-container" className = "flex-1 flex w-full h-full min-h-0 relative" >
             {/* Terminal screen */ }
