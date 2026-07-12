@@ -130,6 +130,7 @@ interface TerminalTab {
     collabPassword?: string;
     protocol?: 'ssh' | 'telnet' | 'rlogin' | 'raw' | 'serial' | 'local';
     options?: Record<string, string>;
+    windowLabel?: string;
 }
 
 function decodeBytesToString(bytes: number[] | Uint8Array, encoding: string): string {
@@ -267,6 +268,14 @@ const getHomePrefix = (username: string, homeDir?: string) => {
 // Module-level cache to persist terminal instances and tabs list across component mounts/unmounts
 const globalTerminals: Record<string, { term: Terminal; fit: FitAddon; search?: SearchAddon; unlisten?: () => void }> = {};
 let globalTabs: TerminalTab[] = [];
+if (typeof window !== 'undefined') {
+    const saved = localStorage.getItem('filepilot_terminal_tabs');
+    if (saved) {
+        try {
+            globalTabs = JSON.parse(saved);
+        } catch {}
+    }
+}
 let globalActiveTabId: string | null = null;
 
 
@@ -2817,8 +2826,10 @@ const CursorAiAssistantComponent = ({ paneId, isWindowsLocal, onClose }: { paneI
 
 export function SshTerminalPanel() {
     const terminalsRef = { current: globalTerminals };
-
     const lastConnectRequest = useConnectionStore((s) => s.lastConnectRequest);
+    const [windowLabel, setWindowLabel] = useState('main');
+    const [draggedTabId, setDraggedTabId] = useState<string | null>(null);
+    const draggedTabIdRef = useRef<string | null>(null);
 
     // Multi-tab state (initialized from module-level cache to persist connections)
     const [tabs, setTabsState] = useState<TerminalTab[]>(globalTabs);
@@ -2839,9 +2850,58 @@ export function SshTerminalPanel() {
         setTabsState((prev) => {
             const next = typeof val === 'function' ? val(prev) : val;
             globalTabs = next;
+            if (typeof window !== 'undefined') {
+                localStorage.setItem('filepilot_terminal_tabs', JSON.stringify(next));
+            }
             return next;
         });
     };
+
+    useEffect(() => {
+        if (typeof window !== 'undefined') {
+            import('@tauri-apps/api/webviewWindow').then(({ getCurrentWebviewWindow }) => {
+                const label = getCurrentWebviewWindow().label;
+                setWindowLabel(label);
+                
+                const savedActive = localStorage.getItem(`active_tab_${label}`);
+                if (savedActive) {
+                    setActiveTabIdState(savedActive);
+                }
+            }).catch(() => {});
+        }
+    }, []);
+
+    useEffect(() => {
+        const handleStorageChange = (e: StorageEvent) => {
+            if (e.key === 'filepilot_terminal_tabs' && e.newValue) {
+                try {
+                    const parsed = JSON.parse(e.newValue);
+                    if (JSON.stringify(parsed) !== JSON.stringify(globalTabs)) {
+                        setTabsState(parsed);
+                        globalTabs = parsed;
+                    }
+                } catch {}
+            }
+        };
+        window.addEventListener('storage', handleStorageChange);
+        return () => window.removeEventListener('storage', handleStorageChange);
+    }, []);
+
+    useEffect(() => {
+        if (windowLabel && windowLabel !== 'main') {
+            const myTabs = tabs.filter(t => (t.windowLabel || 'main') === windowLabel);
+            if (myTabs.length > 0 && !activeTabId) {
+                setActiveTabId(myTabs[0].id);
+            }
+        }
+    }, [tabs, windowLabel, activeTabId]);
+
+    useEffect(() => {
+        const myTabs = tabs.filter(t => (t.windowLabel || 'main') === windowLabel);
+        if (windowLabel === 'main' && myTabs.length === 0) {
+            handleAddTab();
+        }
+    }, [windowLabel, tabs]);
 
     const [isVoiceConnected, setIsVoiceConnected] = useState(false);
     const [isMuted, setIsMuted] = useState(false);
@@ -2949,6 +3009,9 @@ export function SshTerminalPanel() {
         setActiveTabIdState((prev) => {
             const next = typeof val === 'function' ? val(prev) : val;
             globalActiveTabId = next;
+            if (typeof window !== 'undefined' && windowLabel) {
+                localStorage.setItem(`active_tab_${windowLabel}`, next || '');
+            }
             return next;
         });
     };
@@ -5239,6 +5302,13 @@ const handleCloseTab = (tabId: string) => {
             setActiveTabId(null);
         }
     }
+
+    const windowTabs = newTabs.filter(t => (t.windowLabel || 'main') === windowLabel);
+    if (windowTabs.length === 0 && windowLabel !== 'main') {
+        import('@tauri-apps/api/webviewWindow').then(({ getCurrentWebviewWindow }) => {
+            getCurrentWebviewWindow().close().catch(() => {});
+        }).catch(() => {});
+    }
 };
 
 const handleDuplicateTab = (tabToDuplicate: TerminalTab) => {
@@ -5258,6 +5328,77 @@ const handleDuplicateTab = (tabToDuplicate: TerminalTab) => {
     };
     setTabs((prev) => [...prev, duplicatedTab]);
     setActiveTabId(newTabId);
+};
+
+const handleDragStart = (e: React.DragEvent, tabId: string) => {
+    setDraggedTabId(tabId);
+    draggedTabIdRef.current = tabId;
+    e.dataTransfer.setData('text/plain', tabId);
+    e.dataTransfer.effectAllowed = 'move';
+};
+
+const handleDragOver = (e: React.DragEvent) => {
+    e.preventDefault();
+};
+
+const handleDrop = (e: React.DragEvent, targetTabId: string) => {
+    e.preventDefault();
+    const draggedId = e.dataTransfer.getData('text/plain') || draggedTabIdRef.current;
+    if (!draggedId || draggedId === targetTabId) return;
+
+    setTabs((prev) => {
+        const list = [...prev];
+        const dragIndex = list.findIndex((t) => t.id === draggedId);
+        const hoverIndex = list.findIndex((t) => t.id === targetTabId);
+        if (dragIndex === -1 || hoverIndex === -1) return prev;
+
+        const draggedTab = list[dragIndex];
+        if ((draggedTab.windowLabel || 'main') !== windowLabel) return prev;
+
+        list.splice(dragIndex, 1);
+        list.splice(hoverIndex, 0, draggedTab);
+        return list;
+    });
+};
+
+const handleDragEnd = (e: React.DragEvent) => {
+    const tabId = draggedTabIdRef.current;
+    setDraggedTabId(null);
+    draggedTabIdRef.current = null;
+    if (!tabId) return;
+
+    const isOutside = e.clientX < 0 || e.clientX > window.innerWidth || e.clientY < 0 || e.clientY > window.innerHeight;
+    if (isOutside || e.dataTransfer.dropEffect === 'none') {
+        const tab = tabs.find(t => t.id === tabId);
+        if (tab && tab.type !== 'welcome' && tab.type !== 'ssh-macro-editor') {
+            handleDragOut(tabId);
+        }
+    }
+};
+
+const handleDragOut = async (tabId: string) => {
+    const newWindowLabel = `window_${Date.now()}`;
+    
+    setTabs((prev) =>
+        prev.map((t) => (t.id === tabId ? { ...t, windowLabel: newWindowLabel } : t))
+    );
+
+    if (activeTabId === tabId) {
+        setActiveTabId(null);
+    }
+
+    try {
+        await invoke('create_secondary_window', {
+            label: newWindowLabel,
+            tabId: tabId,
+        });
+    } catch (err) {
+        console.error('Failed to create secondary window:', err);
+        setTabs((prev) =>
+            prev.map((t) => (t.id === tabId ? { ...t, windowLabel: windowLabel } : t))
+        );
+        setActiveTabId(tabId);
+    }
 };
 
 const handleApplySettings = () => {
@@ -7471,6 +7612,7 @@ const handleToggleMaximizePane = (paneId: string) => {
 
 
     const activeTab = tabs.find((t) => t.id === activeTabId);
+    const myTabs = tabs.filter((t) => (t.windowLabel || 'main') === windowLabel);
 
     useEffect(() => {
         if (activeTab && activeTab.isCollabHost) {
@@ -7495,13 +7637,18 @@ const handleToggleMaximizePane = (paneId: string) => {
             {/* Tab row */ }
             < div className = "flex items-center gap-1.5 overflow-x-auto py-1.5 scrollbar-thin" >
             {
-                tabs.map((tab) => {
+                myTabs.map((tab) => {
                     const isActive = tab.id === activeTabId;
                     const isEditing = editingTabId === tab.id;
 
                     return (
                         <div
                 key= { tab.id }
+                draggable={true}
+                onDragStart={(e) => handleDragStart(e, tab.id)}
+                onDragOver={handleDragOver}
+                onDragEnd={handleDragEnd}
+                onDrop={(e) => handleDrop(e, tab.id)}
                     onClick = {() => setActiveTabId(tab.id)}
                     onDoubleClick = {() => {
                         if (tab.type === 'welcome') return;
@@ -7521,7 +7668,7 @@ const handleToggleMaximizePane = (paneId: string) => {
 className = {`group relative flex items-center gap-2 px-3 py-1.5 rounded-lg border transition-all duration-150 cursor-pointer ${isActive
     ? 'bg-[#001e2b] border-[#00b857]/45 text-[#00b857]'
     : 'bg-[#00121a]/60 border-slate-900 text-slate-400 hover:text-slate-200 hover:bg-[#001721]'
-    }`}
+    } ${draggedTabId === tab.id ? 'opacity-40 scale-95' : ''}`}
               >
     {/* Tab Indicator / Status dot */ }
 {

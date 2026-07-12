@@ -73,6 +73,15 @@ export function AppShell() {
   const setFilePaletteOpen = useFileSystemStore((s) => s.setFilePaletteOpen);
 
   const loadTerminalSettings = useTerminalSettingsStore((s) => s.loadSettings);
+  const [isSecondaryWindow, setIsSecondaryWindow] = useState(false);
+
+  useEffect(() => {
+    if (typeof window !== 'undefined') {
+      import('@tauri-apps/api/webviewWindow').then(({ getCurrentWebviewWindow }) => {
+        setIsSecondaryWindow(getCurrentWebviewWindow().label !== 'main');
+      }).catch(() => {});
+    }
+  }, []);
 
   useEffect(() => {
     checkStatus();
@@ -191,11 +200,13 @@ export function AppShell() {
 
   return (
     <div className={`flex h-screen w-screen overflow-hidden bg-surface-0 theme-${theme}`}>
-      <Sidebar
-        onConnect={() => setShowConnectionModal(true)}
-        onSettings={() => setShowSettingsModal(true)}
-        onShortcuts={() => setShowShortcutsModal(true)}
-      />
+      {!isSecondaryWindow && (
+        <Sidebar
+          onConnect={() => setShowConnectionModal(true)}
+          onSettings={() => setShowSettingsModal(true)}
+          onShortcuts={() => setShowShortcutsModal(true)}
+        />
+      )}
 
       {/* Main content area */}
       <div className="flex flex-col flex-1 min-w-0 bg-[#001e2b]">
@@ -206,7 +217,7 @@ export function AppShell() {
         </div>
 
         {/* Status bar */}
-        <StatusBar />
+        {!isSecondaryWindow && <StatusBar />}
       </div>
 
       {/* Connection modal */}
