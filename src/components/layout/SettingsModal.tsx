@@ -26,6 +26,13 @@ export function SettingsModal({ onClose, initialTab }: SettingsModalProps) {
   const [personalSyncUrl, setPersonalSyncUrl] = useState('');
   const [personalSyncToken, setPersonalSyncToken] = useState('');
   const [testingVault, setTestingVault] = useState(false);
+  const [isVaultUnlocked, setIsVaultUnlocked] = useState(() => {
+    if (typeof window !== 'undefined') {
+      return localStorage.getItem('filepilot_vault_unlocked') === 'true';
+    }
+    return false;
+  });
+  const [vaultLicenseKey, setVaultLicenseKey] = useState('');
 
   const [tunnels, setTunnels] = useState<Array<{ id: string; localPort: number; destHost?: string; destPort?: number; tunnelType: 'local' | 'dynamic'; status: 'active' | 'inactive' }>>([
     { id: '1', localPort: 3000, destHost: 'localhost', destPort: 3000, tunnelType: 'local', status: 'active' }
@@ -1382,60 +1389,97 @@ export function SettingsModal({ onClose, initialTab }: SettingsModalProps) {
 
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-6 items-start">
                   {/* Left Column: Form */}
-                  <form onSubmit={handleAddVault} className="p-4 rounded-xl border border-slate-800/85 bg-[#000e15]/70 space-y-4 shadow-sm">
-                    <span className="text-[11px] font-extrabold text-slate-100 uppercase tracking-wider block">Add Corporate Vault</span>
-                    
-                    <div className="space-y-1.5">
-                      <label className="block text-[9px] font-bold text-slate-400 uppercase tracking-wider">Vault Endpoint URL</label>
-                      <div className="relative">
-                        <span className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500">
-                          <Server size={14} />
-                        </span>
-                        <input
-                          type="url"
-                          value={newVaultUrl}
-                          onChange={(e) => setNewVaultUrl(e.target.value)}
-                          placeholder="https://vault.corp.internal:8200/v1/secret/..."
-                          required
-                          className="w-full pl-9 pr-3 py-1.5 bg-[#001721] border border-border text-slate-200 rounded-lg text-xs focus:outline-none focus:border-[#00b857] font-mono"
-                        />
+                  <div className="relative">
+                    <form onSubmit={handleAddVault} className="p-4 rounded-xl border border-slate-800/85 bg-[#000e15]/70 space-y-4 shadow-sm">
+                      <span className="text-[11px] font-extrabold text-slate-100 uppercase tracking-wider block">Add Corporate Vault</span>
+                      
+                      <div className="space-y-1.5">
+                        <label className="block text-[9px] font-bold text-slate-400 uppercase tracking-wider">Vault Endpoint URL</label>
+                        <div className="relative">
+                          <span className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500">
+                            <Server size={14} />
+                          </span>
+                          <input
+                            type="url"
+                            value={newVaultUrl}
+                            onChange={(e) => setNewVaultUrl(e.target.value)}
+                            placeholder="https://vault.corp.internal:8200/v1/secret/..."
+                            required
+                            className="w-full pl-9 pr-3 py-1.5 bg-[#001721] border border-border text-slate-200 rounded-lg text-xs focus:outline-none focus:border-[#00b857] font-mono"
+                          />
+                        </div>
                       </div>
-                    </div>
 
-                    <div className="space-y-1.5">
-                      <label className="block text-[9px] font-bold text-slate-400 uppercase tracking-wider">Vault Access Token</label>
-                      <div className="relative">
-                        <span className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500">
-                          <Lock size={14} />
-                        </span>
-                        <input
-                          type="password"
-                          value={newVaultToken}
-                          onChange={(e) => setNewVaultToken(e.target.value)}
-                          placeholder="e.g. s.xxxxxxxxx"
-                          className="w-full pl-9 pr-3 py-1.5 bg-[#001721] border border-border text-slate-200 rounded-lg text-xs focus:outline-none focus:border-[#00b857] font-mono"
-                        />
+                      <div className="space-y-1.5">
+                        <label className="block text-[9px] font-bold text-slate-400 uppercase tracking-wider">Vault Access Token</label>
+                        <div className="relative">
+                          <span className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500">
+                            <Lock size={14} />
+                          </span>
+                          <input
+                            type="password"
+                            value={newVaultToken}
+                            onChange={(e) => setNewVaultToken(e.target.value)}
+                            placeholder="e.g. s.xxxxxxxxx"
+                            className="w-full pl-9 pr-3 py-1.5 bg-[#001721] border border-border text-slate-200 rounded-lg text-xs focus:outline-none focus:border-[#00b857] font-mono"
+                          />
+                        </div>
                       </div>
-                    </div>
 
-                    <div className="flex gap-2 pt-1">
-                      <button
-                        type="button"
-                        onClick={handleTestVault}
-                        disabled={!newVaultUrl || loading || testingVault}
-                        className="flex-1 px-3 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 font-bold text-[10px] cursor-pointer disabled:opacity-50 disabled:pointer-events-none transition-all active:scale-95"
-                      >
-                        {testingVault ? 'Testing...' : 'Test Connection'}
-                      </button>
-                      <button
-                        type="submit"
-                        disabled={!newVaultUrl || loading || testingVault}
-                        className="flex-1 px-3 py-2 rounded-lg bg-[#00b857] hover:bg-[#009b46] text-white font-bold text-[10px] border-none cursor-pointer disabled:opacity-50 disabled:pointer-events-none transition-all active:scale-95 shadow-md"
-                      >
-                        {loading ? 'Connecting...' : 'Connect & Sync'}
-                      </button>
-                    </div>
-                  </form>
+                      <div className="flex gap-2 pt-1">
+                        <button
+                          type="button"
+                          onClick={handleTestVault}
+                          disabled={!newVaultUrl || loading || testingVault}
+                          className="flex-1 px-3 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 font-bold text-[10px] cursor-pointer disabled:opacity-50 disabled:pointer-events-none transition-all active:scale-95"
+                        >
+                          {testingVault ? 'Testing...' : 'Test Connection'}
+                        </button>
+                        <button
+                          type="submit"
+                          disabled={!newVaultUrl || loading || testingVault}
+                          className="flex-1 px-3 py-2 rounded-lg bg-[#00b857] hover:bg-[#009b46] text-white font-bold text-[10px] border-none cursor-pointer disabled:opacity-50 disabled:pointer-events-none transition-all active:scale-95 shadow-md"
+                        >
+                          {loading ? 'Connecting...' : 'Connect & Sync'}
+                        </button>
+                      </div>
+                    </form>
+
+                    {!isVaultUnlocked && (
+                      <div className="absolute inset-0 bg-[#000e15]/90 backdrop-blur-sm rounded-xl flex flex-col items-center justify-center p-6 text-center space-y-3.5 z-10 border border-slate-850">
+                        <div className="p-3 bg-slate-900/60 rounded-full border border-slate-800/80 shadow-md">
+                          <Lock className="text-[#00b857]" size={20} />
+                        </div>
+                        <div className="space-y-1">
+                          <span className="font-extrabold text-[11px] text-slate-100 uppercase tracking-wider block">Enterprise Vault</span>
+                          <span className="text-[10px] text-slate-400 block leading-normal font-sans max-w-[200px]">
+                            Secure corporate credentials synchronization requires an active Enterprise License.
+                          </span>
+                        </div>
+                        <div className="w-full max-w-[180px] space-y-2 pt-1.5">
+                          <input
+                            type="password"
+                            value={vaultLicenseKey}
+                            onChange={(e) => setVaultLicenseKey(e.target.value)}
+                            placeholder="Enter activation key..."
+                            className="w-full px-3 py-1.5 bg-[#001721] border border-slate-800/80 focus:border-[#00b857] text-slate-200 text-[10px] rounded-lg text-center font-mono focus:outline-none"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (vaultLicenseKey.trim()) {
+                                setIsVaultUnlocked(true);
+                                localStorage.setItem('filepilot_vault_unlocked', 'true');
+                              }
+                            }}
+                            className="w-full px-3 py-2 rounded-lg bg-[#00b857] hover:bg-[#009b46] text-white font-bold text-[9px] border-none cursor-pointer transition-all active:scale-95 shadow-sm"
+                          >
+                            Activate Feature
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                  </div>
 
                   {/* Right Column: Connection Registry list */}
                   <div className="space-y-3 flex flex-col min-h-0">
