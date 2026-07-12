@@ -2362,24 +2362,145 @@ const AiThinkingSimulator = ({ prompt }: { prompt: string }) => {
 };
 
 
+function parseAssistantResponse(text: string): { text: string; command?: string } {
+    const commandMarker = 'COMMAND:';
+    if (text.includes(commandMarker)) {
+        const parts = text.split(commandMarker);
+        const explanation = parts[0].replace(/```[a-z]*\n?/gi, '').replace(/```/g, '').trim();
+        const command = parts[1].replace(/```[a-z]*\n?/gi, '').replace(/```/g, '').trim();
+        return { text: explanation || 'Here is the recommended command:', command };
+    }
+
+    // Check for markdown code blocks
+    const codeBlockRegex = /```(?:[a-z]*)\n([\s\S]*?)```/i;
+    const match = text.match(codeBlockRegex);
+    if (match) {
+        const command = match[1].trim();
+        const explanation = text.replace(codeBlockRegex, '').trim();
+        return { text: explanation || 'Here is the recommended command:', command };
+    }
+
+    // If it looks like a single line command and has no explanation
+    const lines = text.split('\n').map(l => l.trim()).filter(Boolean);
+    if (lines.length === 1 && (text.startsWith('git ') || text.startsWith('ls ') || text.startsWith('cd ') || text.startsWith('docker ') || text.startsWith('npm ') || text.startsWith('mkdir ') || text.startsWith('rm ') || text.startsWith('echo ') || text.startsWith('cat '))) {
+        return { text: 'Here is the recommended command:', command: text.trim() };
+    }
+
+    // Default: just text explanation
+    return { text: text.trim() };
+}
+
+const constructSystemPrompt = (resolvedPrompt: string, history: ChatMessage[]) => {
+    if (history.length === 0) {
+        return `You are a terminal command assistant. Respond to the user's query. If you recommend a shell command, first provide a brief explanation (1-2 sentences), and then output the recommended command on a new line prefixing it with 'COMMAND: '. For example:
+Use directory listing.
+COMMAND: ls -la
+
+User request: "${resolvedPrompt}"`;
+    }
+
+    let prompt = `You are a terminal command assistant helping the user at their shell prompt.
+Provide a brief, concise explanation (1-2 sentences), followed by the recommended command on a new line starting with 'COMMAND: '.
+If no shell command is needed, just answer the question and do not output a command.
+
+Here is the conversation history:
+`;
+    for (const msg of history) {
+        if (msg.sender === 'user') {
+            prompt += `User: ${msg.text}\n`;
+        } else {
+            prompt += `Assistant: ${msg.text}\n`;
+            if (msg.command) {
+                prompt += `COMMAND: ${msg.command}\n`;
+            }
+        }
+    }
+    prompt += `User: ${resolvedPrompt}\nAssistant:`;
+    return prompt;
+};
+
 const CursorAiAssistantComponent = ({ paneId, isWindowsLocal, onClose }: { paneId: string; isWindowsLocal: boolean; onClose: () => void }) => {
+    const [messages, setMessages] = useState<ChatMessage[]>(() => {
+        try {
+            const stored = localStorage.getItem('filepilot_cursor_ai_chat_' + paneId);
+            return stored ? JSON.parse(stored) : [];
+        } catch {
+            return [];
+        }
+    });
     const [promptText, setPromptText] = useState('');
     const [loading, setLoading] = useState(false);
-    const [rawSuggestedCmd, setRawSuggestedCmd] = useState<string | null>(null);
-    const [placeholders, setPlaceholders] = useState<string[]>([]);
-    const [placeholderValues, setPlaceholderValues] = useState<Record<string, string>>({});
-    const [_suggestedParams, setSuggestedParams] = useState<Array<{ placeholder: string; desc: string }>>([]);
-    const [_suggestedOutput, setSuggestedOutput] = useState<string>('');
+
+    useEffect(() => {
+        localStorage.setItem('filepilot_cursor_ai_chat_' + paneId, JSON.stringify(messages));
+    }, [messages, paneId]);
+
+    const messagesEndRef = useRef<HTMLDivElement>(null);
+    useEffect(() => {
+        messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+    }, [messages, loading]);
+
+    const updateMessagePlaceholder = (msgId: string, placeholder: string, value: string) => {
+        setMessages(prev => prev.map(msg => {
+            if (msg.id === msgId) {
+                return {
+                    ...msg,
+                    placeholderValues: {
+                        ...(msg.placeholderValues || {}),
+                        [placeholder]: value
+                    }
+                };
+            }
+            return msg;
+        }));
+    };
+
+    const handleRun = (msg: ChatMessage) => {
+        let finalCmd = msg.command || '';
+        if (msg.command && msg.placeholderValues) {
+            for (const [key, value] of Object.entries(msg.placeholderValues)) {
+                if (value.trim()) {
+                    finalCmd = finalCmd.split(key).join(value.trim());
+                }
+            }
+        }
+        if (!finalCmd) return;
+        const payload = finalCmd + '\r';
+        const bytes = Array.from(new TextEncoder().encode(payload));
+        invoke('write_ssh_input', { tabId: paneId, data: bytes }).catch((err) => {
+            console.error("Direct run failed:", err);
+        });
+        onClose();
+    };
+
+    const handleCopy = (msg: ChatMessage) => {
+        let finalCmd = msg.command || '';
+        if (msg.command && msg.placeholderValues) {
+            for (const [key, value] of Object.entries(msg.placeholderValues)) {
+                if (value.trim()) {
+                    finalCmd = finalCmd.split(key).join(value.trim());
+                }
+            }
+        }
+        if (!finalCmd) return;
+        navigator.clipboard.writeText(finalCmd);
+        alert('Copied!');
+    };
 
     const handleGenerate = async (overridePrompt?: string) => {
         const queryToUse = overridePrompt !== undefined ? overridePrompt : promptText;
         if (!queryToUse.trim()) return;
+
+        // Add user query message
+        const userMsg: ChatMessage = {
+            id: crypto.randomUUID(),
+            sender: 'user',
+            text: queryToUse.trim(),
+            timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+        };
+        setMessages(prev => [...prev, userMsg]);
+        setPromptText('');
         setLoading(true);
-        setRawSuggestedCmd(null);
-        setPlaceholders([]);
-        setPlaceholderValues({});
-        setSuggestedParams([]);
-        setSuggestedOutput('');
 
         // Short-term memory pronoun substitution
         let resolvedPrompt = queryToUse.trim();
@@ -2402,34 +2523,36 @@ const CursorAiAssistantComponent = ({ paneId, isWindowsLocal, onClose }: { paneI
         let localOutput = '';
 
         try {
-            let cmdOutput = '';
+            let responseText = '';
             if (provider === 'ollama') {
+                const prompt = constructSystemPrompt(resolvedPrompt, messages);
                 const res = await fetch(`${ollamaEndpoint}/api/generate`, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({
                         model: ollamaModel,
-                        prompt: `You are a terminal command assistant. Generate only the raw bash command (no markdown, no quotes, no explanation) for this user request: "${resolvedPrompt}"`,
+                        prompt: prompt,
                         stream: false
                     })
                 });
                 if (res.ok) {
                     const json = await res.json();
-                    cmdOutput = json.response.trim();
+                    responseText = json.response.trim();
                 } else {
                     throw new Error('Ollama failed');
                 }
             } else if (provider === 'gemini') {
                 if (!geminiKey) {
-                    cmdOutput = 'echo "Gemini API key is not configured in Settings."';
+                    responseText = 'COMMAND: echo "Gemini API key is not configured in Settings."';
                 } else {
+                    const prompt = constructSystemPrompt(resolvedPrompt, messages);
                     const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${geminiModel}:generateContent?key=${geminiKey}`, {
                         method: 'POST',
                         headers: { 'Content-Type': 'application/json' },
                         body: JSON.stringify({
                             contents: [{
                                 parts: [{
-                                    text: `You are a terminal command assistant. Generate only the raw bash command (no markdown, no quotes, no explanation, no backticks) for this user request: "${resolvedPrompt}"`
+                                    text: prompt
                                 }]
                             }]
                         })
@@ -2437,100 +2560,274 @@ const CursorAiAssistantComponent = ({ paneId, isWindowsLocal, onClose }: { paneI
                     if (res.ok) {
                         const json = await res.json();
                         const rawText = json.candidates?.[0]?.content?.parts?.[0]?.text || '';
-                        cmdOutput = rawText.replace(/```[a-z]*\n?/gi, '').replace(/```/g, '').trim();
+                        responseText = rawText.trim();
                     } else {
                         throw new Error('Gemini API call failed');
                     }
                 }
             } else {
                 const semanticMatch = await semanticSearchCommands(resolvedPrompt);
+                let rawCmd = '';
                 if (semanticMatch) {
                     if (isWindowsLocal) {
-                        cmdOutput = translateToPowershell(semanticMatch.cmd).cmd;
+                        rawCmd = translateToPowershell(semanticMatch.cmd).cmd;
                     } else {
-                        cmdOutput = semanticMatch.cmd;
+                        rawCmd = semanticMatch.cmd;
                     }
                     if (semanticMatch.params) localParams = semanticMatch.params;
                     if (semanticMatch.exampleOutput) localOutput = semanticMatch.exampleOutput;
                 } else {
                     const suggestion = smartOfflineSuggest(resolvedPrompt, isWindowsLocal);
-                    cmdOutput = suggestion.cmd;
+                    rawCmd = suggestion.cmd;
                 }
+                responseText = `Offline recommendation:\nCOMMAND: ${rawCmd}`;
             }
 
-            cmdOutput = cleanAiSuggestedCommand(cmdOutput);
+            // Parse response
+            const parsed = parseAssistantResponse(responseText);
+            const cmdOutputCleaned = parsed.command ? cleanAiSuggestedCommand(parsed.command) : undefined;
 
-            if (localParams.length === 0 && cmdOutput) {
-                localParams = explainCommandFlags(cmdOutput);
+            if (cmdOutputCleaned && localParams.length === 0) {
+                localParams = explainCommandFlags(cmdOutputCleaned);
             }
 
-            setRawSuggestedCmd(cmdOutput);
-            setSuggestedParams(localParams);
-            setSuggestedOutput(localOutput);
-
-            // Parse placeholders and pre-populate them
+            // Parse placeholders
             const placeholderKeywords = ['folder_name', 'file.txt', 'file_name', 'archive.tar.gz', 'archive.zip', 'container_name', 'branch_name', 'process_name', 'service_name', 'google.com', 'username', 'pattern', '3000'];
-            const found: string[] = [];
-            const initialVals: Record<string, string> = {};
-            const autoExtracted = autoExtractEntities(resolvedPrompt, cmdOutput);
-
-            for (const placeholder of placeholderKeywords) {
-                if (cmdOutput.includes(placeholder)) {
-                    found.push(placeholder);
-                    initialVals[placeholder] = autoExtracted[placeholder] || placeholder;
+            const foundPlaceholders: string[] = [];
+            const initialPlaceholderVals: Record<string, string> = {};
+            if (cmdOutputCleaned) {
+                const autoExtracted = autoExtractEntities(resolvedPrompt, cmdOutputCleaned);
+                for (const placeholder of placeholderKeywords) {
+                    if (cmdOutputCleaned.includes(placeholder)) {
+                        foundPlaceholders.push(placeholder);
+                        initialPlaceholderVals[placeholder] = autoExtracted[placeholder] || placeholder;
+                    }
                 }
             }
-            setPlaceholders(found);
-            setPlaceholderValues(initialVals);
+
+            const aiMsg: ChatMessage = {
+                id: crypto.randomUUID(),
+                sender: 'ai',
+                text: parsed.text,
+                command: cmdOutputCleaned,
+                placeholders: foundPlaceholders,
+                placeholderValues: initialPlaceholderVals,
+                params: localParams,
+                output: localOutput,
+                timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+            };
+
+            setMessages(prev => [...prev, aiMsg]);
 
             // Save to memory if matched
-            if (cmdOutput.includes('mkdir -p ')) {
-                const folder = cmdOutput.split('mkdir -p ').pop()?.trim()?.split(' ')?.shift();
-                if (folder) localStorage.setItem('filepilot_ai_last_target_' + paneId, folder);
-            } else if (cmdOutput.includes('New-Item -ItemType Directory')) {
-                const folderMatch = cmdOutput.match(/-Path "([^"]+)"/) || cmdOutput.match(/-Path (\S+)/);
-                if (folderMatch?.[1]) localStorage.setItem('filepilot_ai_last_target_' + paneId, folderMatch[1]);
-            } else if (cmdOutput.includes('touch ')) {
-                const file = cmdOutput.split('touch ').pop()?.trim()?.split(' ')?.shift();
-                if (file) localStorage.setItem('filepilot_ai_last_target_' + paneId, file);
-            } else if (cmdOutput.includes('git checkout -b ')) {
-                const branch = cmdOutput.split('git checkout -b ').pop()?.trim()?.split(' ')?.shift();
-                if (branch) localStorage.setItem('filepilot_ai_last_target_' + paneId, branch);
-            } else if (cmdOutput.includes('git checkout ')) {
-                const branch = cmdOutput.split('git checkout ').pop()?.trim()?.split(' ')?.shift();
-                if (branch) localStorage.setItem('filepilot_ai_last_target_' + paneId, branch);
+            if (cmdOutputCleaned) {
+                if (cmdOutputCleaned.includes('mkdir -p ')) {
+                    const folder = cmdOutputCleaned.split('mkdir -p ').pop()?.trim()?.split(' ')?.shift();
+                    if (folder) localStorage.setItem('filepilot_ai_last_target_' + paneId, folder);
+                } else if (cmdOutputCleaned.includes('New-Item -ItemType Directory')) {
+                    const folderMatch = cmdOutputCleaned.match(/-Path "([^"]+)"/) || cmdOutputCleaned.match(/-Path (\S+)/);
+                    if (folderMatch?.[1]) localStorage.setItem('filepilot_ai_last_target_' + paneId, folderMatch[1]);
+                } else if (cmdOutputCleaned.includes('touch ')) {
+                    const file = cmdOutputCleaned.split('touch ').pop()?.trim()?.split(' ')?.shift();
+                    if (file) localStorage.setItem('filepilot_ai_last_target_' + paneId, file);
+                } else if (cmdOutputCleaned.includes('git checkout -b ')) {
+                    const branch = cmdOutputCleaned.split('git checkout -b ').pop()?.trim()?.split(' ')?.shift();
+                    if (branch) localStorage.setItem('filepilot_ai_last_target_' + paneId, branch);
+                } else if (cmdOutputCleaned.includes('git checkout ')) {
+                    const branch = cmdOutputCleaned.split('git checkout ').pop()?.trim()?.split(' ')?.shift();
+                    if (branch) localStorage.setItem('filepilot_ai_last_target_' + paneId, branch);
+                }
             }
-
         } catch (err: any) {
-            setRawSuggestedCmd(`echo "AI Generation Failed: ${err.toString()}"`);
+            const errorMsg: ChatMessage = {
+                id: crypto.randomUUID(),
+                sender: 'ai',
+                text: `Generation failed: ${err.toString()}`,
+                command: `echo "AI Generation Failed: ${err.toString()}"`,
+                timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+            };
+            setMessages(prev => [...prev, errorMsg]);
         } finally {
             setLoading(false);
         }
     };
 
-    // Compute live final command
-    let finalCmd = rawSuggestedCmd || '';
-    if (rawSuggestedCmd) {
-        for (const [key, value] of Object.entries(placeholderValues)) {
-            if (value.trim()) {
-                finalCmd = finalCmd.split(key).join(value.trim());
-            }
-        }
-    }
-
-    const handleRun = () => {
-        if (!finalCmd) return;
-        const payload = finalCmd + '\r';
-        const bytes = Array.from(new TextEncoder().encode(payload));
-        invoke('write_ssh_input', { tabId: paneId, data: bytes }).catch((err) => {
-            console.error("Direct run failed:", err);
-        });
-        onClose();
-    };
-
     return (
-        <div className="flex flex-col gap-3" >
-            {/* Search Box / Chat Bar */}
+        <div className="flex flex-col gap-3 min-h-0">
+            {/* Header info / Clear Chat */}
+            {messages.length > 0 && (
+                <div className="flex justify-between items-center text-[9.5px] select-none text-slate-500 font-bold font-mono">
+                    <span>Chat Log ({messages.length} messages)</span>
+                    <button
+                        onClick={() => {
+                            if (confirm('Clear chat history?')) {
+                                setMessages([]);
+                            }
+                        }}
+                        className="flex items-center gap-1 text-slate-505 hover:text-red-400 transition-colors border-none bg-transparent cursor-pointer"
+                    >
+                        <Trash2 size={10} />
+                        <span>Clear</span>
+                    </button>
+                </div>
+            )}
+
+            {/* Scrollable Conversation Stream */}
+            <div className="max-h-[220px] overflow-y-auto flex flex-col gap-3 pr-1 scrollbar-thin scrollbar-thumb-brand-700/80 scrollbar-track-transparent min-h-0">
+                {messages.length === 0 && (
+                    <div className="py-2 text-center text-slate-400 select-none">
+                        <p className="text-[10px] leading-relaxed">
+                            No active messages. Try typing a query below to get command suggestions or terminal help.
+                        </p>
+                    </div>
+                )}
+
+                {messages.map((msg) => {
+                    const isUser = msg.sender === 'user';
+                    return (
+                        <div
+                            key={msg.id}
+                            className={`flex flex-col max-w-[90%] animate-fade-in ${
+                                isUser ? 'self-end items-end' : 'self-start items-start'
+                            }`}
+                        >
+                            {/* Timestamp / Sender Label */}
+                            <span className="text-[7.5px] text-slate-500 font-bold mb-1 select-none font-mono">
+                                {isUser ? 'YOU' : 'AI'} · {msg.timestamp}
+                            </span>
+
+                            {/* Message Bubble */}
+                            <div
+                                className={`text-[10px] rounded-2xl p-2.5 text-left border ${
+                                    isUser
+                                        ? 'bg-brand-500/10 border-brand-500/25 text-brand-100 rounded-tr-none'
+                                        : 'bg-slate-900/60 border-slate-800 text-slate-350 rounded-tl-none shadow-[0_4px_20px_rgba(0,184,87,0.02)]'
+                                }`}
+                            >
+                                <p className="whitespace-pre-wrap leading-relaxed font-medium">{msg.text}</p>
+
+                                {/* Command Area if recommended */}
+                                {msg.command && (
+                                    <div className="mt-2.5 space-y-2.5">
+                                        {/* Placeholders */}
+                                        {msg.placeholders && msg.placeholders.length > 0 && (
+                                            <div className="bg-[#02050b]/80 border border-brand-700/40 p-2 rounded-xl flex flex-col gap-1.5 text-[8.5px]">
+                                                <div className="text-[7.5px] text-brand-400 font-extrabold uppercase select-none tracking-wider">
+                                                    Configure Parameters:
+                                                </div>
+                                                {msg.placeholders.map((p) => (
+                                                    <div key={p} className="flex items-center gap-1.5">
+                                                        <span className="text-slate-400 font-medium font-mono lowercase">
+                                                            {p.replace(/_/g, ' ')}:
+                                                        </span>
+                                                        <input
+                                                            type="text"
+                                                            value={msg.placeholderValues?.[p] || ''}
+                                                            onChange={(e) =>
+                                                                updateMessagePlaceholder(msg.id, p, e.target.value)
+                                                            }
+                                                            className="flex-1 bg-[#010408] border border-brand-700/50 text-slate-200 px-2 py-0.5 rounded-lg text-[8.5px] focus:outline-none focus:border-brand-500/50 font-medium"
+                                                        />
+                                                    </div>
+                                                ))}
+                                            </div>
+                                        )}
+
+                                        {/* Code Block */}
+                                        {(() => {
+                                            let finalCmd = msg.command || '';
+                                            if (msg.command && msg.placeholderValues) {
+                                                for (const [key, value] of Object.entries(msg.placeholderValues)) {
+                                                    if (value.trim()) {
+                                                        finalCmd = finalCmd.split(key).join(value.trim());
+                                                    }
+                                                }
+                                            }
+                                            return (
+                                                <div className="rounded-xl overflow-hidden border border-brand-700/45 bg-[#010307] select-all shadow-md shadow-brand-950/25">
+                                                    <div className="flex items-center justify-between bg-[#02050b] px-2.5 py-1 border-b border-brand-700/35">
+                                                        <div className="flex items-center gap-1.5 text-[8px] font-bold font-mono text-brand-400">
+                                                            <TermIcon size={8} className="text-brand-400 animate-pulse" />
+                                                            <span>SUGGESTED COMMAND</span>
+                                                        </div>
+                                                        <button
+                                                            onClick={() => handleCopy(msg)}
+                                                            title="Copy command"
+                                                            className="p-1 hover:bg-[#02050b] rounded-md text-slate-400 hover:text-slate-250 transition-colors border-none bg-transparent cursor-pointer inline-flex items-center justify-center"
+                                                        >
+                                                            <Copy size={9} />
+                                                        </button>
+                                                    </div>
+                                                    <pre className="p-2.5 font-mono text-brand-400 text-[10px] bg-[#010307] whitespace-pre-wrap max-h-16 overflow-y-auto leading-relaxed text-left scrollbar-thin scrollbar-thumb-brand-700/80 scrollbar-track-transparent">
+                                                        {finalCmd}
+                                                    </pre>
+                                                </div>
+                                            );
+                                        })()}
+
+                                        {/* Actions */}
+                                        <div className="flex gap-1.5 justify-end">
+                                            <button
+                                                onClick={() => handleCopy(msg)}
+                                                className="px-2 py-1 rounded-lg bg-[#02050b] hover:bg-[#030812] text-slate-350 border border-brand-700/40 cursor-pointer text-[9px] uppercase font-bold flex items-center gap-1 transition-all hover:scale-[1.02] active:scale-[0.98]"
+                                            >
+                                                <Copy size={9} />
+                                                <span>Copy</span>
+                                            </button>
+                                            <button
+                                                onClick={() => handleRun(msg)}
+                                                className="px-2.5 py-1 rounded-lg bg-gradient-to-r from-brand-500 to-brand-600 hover:from-brand-400 hover:to-brand-500 text-white border-none cursor-pointer text-[9px] uppercase font-bold flex items-center gap-1 transition-all shadow-md shadow-brand-500/10 hover:scale-[1.02] active:scale-[0.98]"
+                                            >
+                                                <Play size={9} />
+                                                <span>Run</span>
+                                            </button>
+                                        </div>
+                                    </div>
+                                )}
+                            </div>
+                        </div>
+                    );
+                })}
+
+                {/* Thinking Simulator as a message bubble from the AI during loading */}
+                {loading && (
+                    <div className="flex flex-col max-w-[90%] self-start items-start animate-fade-in">
+                        <span className="text-[7.5px] text-slate-500 font-bold mb-1 select-none font-mono">
+                            AI IS THINKING...
+                        </span>
+                        <div className="w-full">
+                            <AiThinkingSimulator prompt={messages[messages.length - 1]?.text || ''} />
+                        </div>
+                    </div>
+                )}
+
+                <div ref={messagesEndRef} />
+            </div>
+
+            {/* Suggestions Chips (only when not loading and no messages are present) */}
+            {!loading && messages.length === 0 && (
+                <div className="flex flex-wrap gap-1.5 justify-start select-none">
+                    {[
+                        { label: 'list files', query: 'ls -la' },
+                        { label: 'check status', query: 'git status' },
+                        { label: 'open domains', query: 'cd domains' }
+                    ].map((chip, idx) => (
+                        <button
+                            key={idx}
+                            type="button"
+                            onClick={() => {
+                                setPromptText(chip.query);
+                                handleGenerate(chip.query);
+                            }}
+                            className="px-2 py-0.5 bg-brand-700/10 hover:bg-brand-700/30 border border-brand-700/30 hover:border-brand-500/40 rounded-lg text-[9px] text-brand-400 hover:text-brand-350 transition-all cursor-pointer font-medium hover:scale-[1.03]"
+                        >
+                            {chip.label}
+                        </button>
+                    ))}
+                </div>
+            )}
+
+            {/* Input Form */}
             <div className="relative flex items-center bg-[#02050b]/90 border border-brand-700/40 rounded-xl p-1 px-2.5 focus-within:border-brand-500/50 focus-within:shadow-[0_0_15px_rgba(0,184,87,0.15)] transition-all duration-300">
                 <input
                     type="text"
@@ -2552,107 +2849,6 @@ const CursorAiAssistantComponent = ({ paneId, isWindowsLocal, onClose }: { paneI
                     {loading ? <Loader2 size={11} className="animate-spin" /> : <Send size={11} />}
                 </button>
             </div>
-
-            {/* Suggestions Chips (only when not loading and no command is generated yet) */}
-            {!loading && !rawSuggestedCmd && (
-                <div className="flex flex-wrap gap-1.5 mt-0.5 justify-start select-none">
-                    {[
-                        { label: 'list files', query: 'ls -la' },
-                        { label: 'check status', query: 'git status' },
-                        { label: 'open domains', query: 'cd domains' }
-                    ].map((chip, idx) => (
-                        <button
-                            key={idx}
-                            type="button"
-                            onClick={() => {
-                                setPromptText(chip.query);
-                                handleGenerate(chip.query);
-                            }}
-                            className="px-2.5 py-1 bg-brand-700/10 hover:bg-brand-700/30 border border-brand-700/30 hover:border-brand-500/40 rounded-lg text-[9px] text-brand-400 hover:text-brand-350 transition-all cursor-pointer font-medium hover:scale-[1.03]"
-                        >
-                            {chip.label}
-                        </button>
-                    ))}
-                </div>
-            )}
-
-            {loading && (
-                <AiThinkingSimulator prompt={promptText} />
-            )}
-
-            {rawSuggestedCmd && (
-                <div className="space-y-3 mt-1 select-none animate-fade-in text-left">
-                    {/* Dynamic parameter inputs */}
-                    {placeholders.length > 0 && (
-                        <div className="bg-[#02050b]/80 border border-brand-700/40 p-2.5 rounded-xl flex flex-col gap-2 text-[9px]">
-                            <div className="text-[7.5px] text-brand-400 font-extrabold uppercase select-none tracking-wider">
-                                Configure Parameters:
-                            </div>
-                            {placeholders.map(p => (
-                                <div key={p} className="flex items-center gap-2">
-                                    <span className="text-slate-400 font-medium font-mono lowercase">
-                                        {p.replace(/_/g, ' ')}:
-                                    </span>
-                                    <input
-                                        type="text"
-                                        value={placeholderValues[p] || ''}
-                                        onChange={(e) => setPlaceholderValues(prev => ({ ...prev, [p]: e.target.value }))}
-                                        className="flex-1 bg-[#010408] border border-brand-700/50 text-slate-200 px-2 py-1 rounded-lg text-[9px] focus:outline-none focus:border-brand-500/50 font-medium"
-                                    />
-                                </div>
-                            ))}
-                        </div>
-                    )}
-
-                    {/* Terminal-Style Code Box */}
-                    <div className="rounded-xl overflow-hidden border border-brand-700/45 bg-[#010307] select-all shadow-md shadow-brand-950/25">
-                        <div className="flex items-center justify-between bg-[#02050b] px-3 py-1.5 border-b border-brand-700/35">
-                            <div className="flex items-center gap-1.5 text-[8.5px] font-bold font-mono text-brand-400">
-                                <TermIcon size={9} className="text-brand-400 animate-pulse" />
-                                <span>SUGGESTED COMMAND</span>
-                            </div>
-                            <button
-                                onClick={() => {
-                                    navigator.clipboard.writeText(finalCmd);
-                                    alert('Copied!');
-                                }}
-                                title="Copy command"
-                                className="p-1 hover:bg-[#02050b] rounded-md text-slate-400 hover:text-slate-250 transition-colors border-none bg-transparent cursor-pointer inline-flex items-center justify-center"
-                            >
-                                <Copy size={10} />
-                            </button>
-                        </div>
-                        <pre className="p-3 font-mono text-brand-400 text-[10.5px] bg-[#010307] whitespace-pre-wrap max-h-20 overflow-y-auto leading-relaxed text-left scrollbar-thin scrollbar-thumb-brand-700/80 scrollbar-track-transparent">
-                            {finalCmd}
-                        </pre>
-                    </div>
-
-                    <div className="text-[8.5px] text-brand-400/90 leading-tight flex items-center gap-1.5 select-none pl-0.5">
-                        <AlertTriangle size={11} className="text-brand-400 shrink-0" />
-                        <span>Needs your explicit approval before running.</span>
-                    </div>
-
-                    <div className="flex gap-2 justify-end pt-1">
-                        <button
-                            onClick={() => {
-                                navigator.clipboard.writeText(finalCmd);
-                                alert('Copied!');
-                            }}
-                            className="px-3 py-1.5 rounded-lg bg-[#02050b] hover:bg-[#030812] text-slate-350 border border-brand-700/40 cursor-pointer text-[9.5px] uppercase font-bold flex items-center gap-1.5 transition-all hover:scale-[1.02] active:scale-[0.98]"
-                        >
-                            <Copy size={10} />
-                            <span>Copy</span>
-                        </button>
-                        <button
-                            onClick={handleRun}
-                            className="px-3.5 py-1.5 rounded-lg bg-gradient-to-r from-brand-500 to-brand-600 hover:from-brand-400 hover:to-brand-500 text-white border-none cursor-pointer text-[9.5px] uppercase font-bold flex items-center gap-1.5 transition-all shadow-md shadow-brand-500/10 hover:scale-[1.02] active:scale-[0.98]"
-                        >
-                            <Play size={10} />
-                            <span>Approve & Run</span>
-                        </button>
-                    </div>
-                </div>
-            )}
         </div>
     );
 };
