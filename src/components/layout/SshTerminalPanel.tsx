@@ -11033,7 +11033,13 @@ className = "px-5 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-slate-950
           onClick={(e) => e.stopPropagation()}
         >
           <button
-            onClick={() => {
+            onMouseDown={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+            }}
+            onClick={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
               setEditingTabId(tabContextMenu.tab.id);
               setEditTabValue(tabContextMenu.tab.name);
               setTabContextMenu(null);
@@ -11043,7 +11049,13 @@ className = "px-5 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-slate-950
             <Edit2 size={10} /> Rename Tab
           </button>
           <button
-            onClick={() => {
+            onMouseDown={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+            }}
+            onClick={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
               handleDuplicateTab(tabContextMenu.tab);
               setTabContextMenu(null);
             }}
@@ -11053,7 +11065,13 @@ className = "px-5 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-slate-950
           </button>
           <div className="border-t border-slate-800/80 my-1" />
           <button
-            onClick={() => {
+            onMouseDown={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+            }}
+            onClick={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
               handleCloseTab(tabContextMenu.tab.id);
               setTabContextMenu(null);
             }}
