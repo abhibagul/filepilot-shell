@@ -8797,61 +8797,63 @@ className = "p-0.5 rounded hover:bg-slate-800 text-slate-500 hover:text-white bo
         const isWinHost = navigator.userAgent.toLowerCase().includes('win');
         const isWindowsLocal = !!(isWinHost && isLocalTab);
 
+        const isRightSide = coords.col > term.cols - 45; // ~350px / 8px = ~44 cols
+        const isBottomHalf = coords.row > term.rows - 12; // ~180px / 15px = ~12 rows
+
         return (
             <div
-                          style= {{ left, top }
-    }
-                          className = "absolute z-20 flex items-start select-none animate-fade-in"
-    onClick = {(e) => e.stopPropagation()
-}
-onMouseDown = {(e) => e.stopPropagation()}
-                        >
-    {/* Sparkles Trigger Button */ }
-    < button
-type = "button"
-onClick = {(e) => {
-    e.stopPropagation();
-    setShowCursorAiPopover(prev => ({
-        ...prev,
-        [paneId]: !prev[paneId]
-    }));
-}}
-className = "w-5 h-5 rounded-md bg-[#00141a]/95 hover:bg-[#00b857] text-[#00b857] hover:text-[#00141a] flex items-center justify-center border border-[#00b857]/40 hover:border-[#00b857]/75 shadow-[0_0_12px_rgba(0,184,87,0.2)] hover:shadow-[0_0_18px_rgba(0,184,87,0.5)] cursor-pointer transition-all duration-300 hover:scale-110 active:scale-95 ease-out shrink-0"
-title = "Ask AI Copilot at cursor"
-    >
-    <Sparkles size={ 10 } className = "animate-pulse" />
-        </button>
+                style={{ left, top }}
+                className="absolute z-20 w-5 h-5 select-none animate-fade-in"
+                onClick={(e) => e.stopPropagation()}
+                onMouseDown={(e) => e.stopPropagation()}
+            >
+                {/* Sparkles Trigger Button */}
+                <button
+                    type="button"
+                    onClick={(e) => {
+                        e.stopPropagation();
+                        setShowCursorAiPopover(prev => ({
+                            ...prev,
+                            [paneId]: !prev[paneId]
+                        }));
+                    }}
+                    className="w-5 h-5 rounded-md bg-[#00141a]/95 hover:bg-[#00b857] text-[#00b857] hover:text-[#00141a] flex items-center justify-center border border-[#00b857]/40 hover:border-[#00b857]/75 shadow-[0_0_12px_rgba(0,184,87,0.2)] hover:shadow-[0_0_18px_rgba(0,184,87,0.5)] cursor-pointer transition-all duration-300 hover:scale-110 active:scale-95 ease-out shrink-0"
+                    title="Ask AI Copilot at cursor"
+                >
+                    <Sparkles size={10} className="animate-pulse" />
+                </button>
 
-{/* Float Popover Input Card */ }
-{
-    showCursorAiPopover[paneId] && (
-        <div className="ml-3 w-[350px] bg-[#01080c]/98 backdrop-blur-md border border-[#00b857]/20 rounded-xl shadow-[0_20px_50px_rgba(0,0,0,0.65)] p-3.5 flex flex-col gap-3 font-sans text-xs text-left animate-fade-in" >
-            <div className="flex flex-col gap-1 select-none" >
-                <div className="flex items-center justify-between" >
-                    <div className="flex items-center gap-1.5" >
-                        <Sparkles size={ 11 } className = "text-[#00b857] animate-pulse" />
-                            <span className="font-bold text-[#00b857] uppercase text-[9px] tracking-widest font-mono" >
-                                Cursor Copilot
+                {/* Float Popover Input Card */}
+                {showCursorAiPopover[paneId] && (
+                    <div className={`absolute z-10 w-[350px] bg-[#000d14]/95 backdrop-blur-md border border-[#00b857]/25 rounded-xl shadow-[0_10px_40px_rgba(0,184,87,0.12)] p-3.5 flex flex-col gap-3 font-sans text-xs text-left animate-fade-in
+                        ${isRightSide ? 'right-full mr-3' : 'left-full ml-3'}
+                        ${isBottomHalf ? 'bottom-0' : 'top-0'}
+                    `}>
+                        <div className="flex flex-col gap-1 select-none">
+                            <div className="flex items-center justify-between">
+                                <div className="flex items-center gap-1.5">
+                                    <Sparkles size={11} className="text-[#00b857] animate-pulse" />
+                                    <span className="font-bold text-[#00b857] uppercase text-[9px] tracking-widest font-mono">
+                                        Cursor Copilot
                                     </span>
-                                    </div>
-                                    < button
-    onClick = {() => setShowCursorAiPopover(prev => ({ ...prev, [paneId]: false }))
-}
-className = "p-0.5 rounded hover:bg-emerald-950/40 text-slate-500 hover:text-emerald-450 border-none bg-transparent cursor-pointer transition-colors"
-    >
-    <X size={ 11 } />
-        </button>
-        </div>
-        < div className = "h-[1px] w-full bg-gradient-to-r from-transparent via-[#00b857]/45 to-transparent mt-1" />
+                                </div>
+                                <button
+                                    onClick={() => setShowCursorAiPopover(prev => ({ ...prev, [paneId]: false }))}
+                                    className="p-0.5 rounded hover:bg-emerald-950/40 text-slate-500 hover:text-emerald-450 border-none bg-transparent cursor-pointer transition-colors"
+                                >
+                                    <X size={11} />
+                                </button>
+                            </div>
+                            <div className="h-[1px] w-full bg-gradient-to-r from-transparent via-[#00b857]/45 to-transparent mt-1" />
+                        </div>
+                        <CursorAiAssistantComponent
+                            paneId={paneId}
+                            isWindowsLocal={isWindowsLocal}
+                            onClose={() => setShowCursorAiPopover(prev => ({ ...prev, [paneId]: false }))}
+                        />
+                    </div>
+                )}
             </div>
-            < CursorAiAssistantComponent
-paneId = { paneId }
-isWindowsLocal = { isWindowsLocal }
-onClose = {() => setShowCursorAiPopover(prev => ({ ...prev, [paneId]: false }))} 
-                              />
-    </div>
-                          )}
-</div>
                       );
                     }) ()}
 
