@@ -48,9 +48,7 @@ import {
     Copy,
     Check,
     Loader2,
-    Settings,
     Shield,
-    FileText,
     Send,
     Info,
 } from 'lucide-react';
@@ -1983,7 +1981,7 @@ User request: "${resolvedPrompt}"`;
                     </div>
                     <div className="flex flex-col text-left">
                         <span className="text-[10px] font-black uppercase tracking-wider text-slate-200">
-                            Aether AI Assistant
+                            FilePilot Shell AI Assistant
                         </span>
                         <span className="text-[7.5px] font-bold bg-gradient-to-r from-brand-400 to-brand-500 bg-clip-text text-transparent uppercase tracking-widest leading-none">
                             Interactive Session Workspace
@@ -2100,7 +2098,7 @@ User request: "${resolvedPrompt}"`;
                                 <div className="flex items-center gap-1.5">
                                     <Sparkles size={11} className="text-brand-400 animate-pulse" />
                                     <span className="text-[9px] font-bold uppercase tracking-widest bg-gradient-to-r from-brand-400 to-brand-500 bg-clip-text text-transparent">
-                                        Aether Assistant recommendation
+                                        FilePilot Shell Copilot recommendation
                                     </span>
                                 </div>
                                 <span className="text-[7.5px] font-bold text-slate-500 tracking-wider font-mono">
@@ -2219,7 +2217,7 @@ User request: "${resolvedPrompt}"`;
                 <div className="relative flex items-center bg-[#02050b]/90 border border-brand-700/40 rounded-xl p-1 px-2.5 focus-within:border-brand-500/50 focus-within:shadow-[0_0_15px_rgba(0,184,87,0.15)] transition-all duration-300">
                     <input
                         type="text"
-                        placeholder="Ask Aether shell assistant..."
+                        placeholder="Ask FilePilot Shell assistant..."
                         value={promptText}
                         onChange={(e) => setPromptText(e.target.value)}
                         onKeyDown={(e) => {
@@ -2274,88 +2272,38 @@ User request: "${resolvedPrompt}"`;
 };
 
 const AiThinkingSimulator = ({ prompt }: { prompt: string }) => {
-    const [lines, setLines] = useState<Array<{ cmd: boolean; icon?: string; text: string }>>([]);
+    const [spinnerIdx, setSpinnerIdx] = useState(0);
     const [dots, setDots] = useState('');
+    const spinnerFrames = ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧', '⠇', '⠏'];
 
     useEffect(() => {
         const interval = setInterval(() => {
-            setDots(prev => prev.length >= 3 ? '' : prev + '.');
-        }, 300);
+            setSpinnerIdx(prev => (prev + 1) % spinnerFrames.length);
+        }, 80);
         return () => clearInterval(interval);
     }, []);
 
     useEffect(() => {
-        const provider = localStorage.getItem('filepilot_ai_provider') || 'inbuilt';
-        const cleanPrompt = prompt ? (prompt.length > 25 ? prompt.slice(0, 22) + '...' : prompt) : '';
-        const fullLines = [
-            { cmd: true, text: `$ copilot --prompt "${cleanPrompt}" --engine ${provider}` },
-            { cmd: false, icon: 'settings', text: 'Resolving terminal session context... [OK]' },
-            { cmd: false, icon: 'brain', text: 'Aggregating command history buffer... [OK]' },
-            { cmd: false, icon: 'zap', text: 'Contacting AI provider API endpoints... [AWAITING]' },
-            { cmd: false, icon: 'fileText', text: 'Parsing command tokens & safety gates... [PROCESSING]' },
-            { cmd: false, icon: 'shield', text: 'Verifying platform syntax compliance... [PENDING]' },
-        ];
+        const interval = setInterval(() => {
+            setDots(prev => prev.length >= 3 ? '' : prev + '.');
+        }, 400);
+        return () => clearInterval(interval);
+    }, []);
 
-        let currentLine = 0;
-        let timeoutId: any = null;
-
-        const addLine = () => {
-            if (currentLine < fullLines.length) {
-                setLines((prev) => {
-                    const val = fullLines[currentLine];
-                    return val ? [...prev, val] : prev;
-                });
-                currentLine++;
-                // Add staggered delays for hacker look
-                const delay = currentLine === 1 ? 250 : currentLine === 2 ? 500 : currentLine === 3 ? 800 : 400;
-                timeoutId = setTimeout(addLine, delay);
-            }
-        };
-
-        addLine();
-
-        return () => {
-            if (timeoutId) {
-                clearTimeout(timeoutId);
-            }
-        };
-    }, [prompt]);
+    const cleanPrompt = prompt ? (prompt.length > 30 ? prompt.slice(0, 27) + '...' : prompt) : '';
 
     return (
-        <div className="p-4 rounded-xl bg-slate-950/70 backdrop-blur-md border border-brand-500/25 text-left font-mono text-[9.5px] text-brand-400 select-none leading-relaxed shadow-[0_0_20px_rgba(0,184,87,0.06)] transition-all animate-fade-in">
-            <div className="flex items-center justify-between border-b border-brand-700/25 pb-2 mb-2">
-                <div className="flex items-center gap-2 text-slate-350 font-sans font-bold">
-                    <Loader2 size={12} className="animate-spin text-brand-400" />
-                    <span>AI Copilot Active{dots}</span>
+        <div className="p-3.5 rounded-xl bg-[#02050b]/90 backdrop-blur-md border border-brand-500/20 text-left font-mono text-[10px] text-brand-400 select-none shadow-[0_0_20px_rgba(0,184,87,0.06)] transition-all animate-fade-in flex flex-col gap-1.5">
+            <div className="flex items-center justify-between border-b border-brand-700/20 pb-1.5 mb-1">
+                <div className="flex items-center gap-1.5 text-slate-350 font-sans font-bold">
+                    <Brain size={12} className="animate-pulse text-brand-400 shrink-0" />
+                    <span>FilePilot Shell AI thinking{dots}</span>
                 </div>
-                <span className="text-[7.5px] bg-brand-500/10 text-brand-400 px-1.5 py-0.5 rounded font-extrabold uppercase animate-pulse border border-brand-500/10">
-                    Analyzing
-                </span>
+                <span className="text-brand-500/80 font-bold">[{spinnerFrames[spinnerIdx]}]</span>
             </div>
-            
-            <div className="space-y-1">
-                {lines.map((line, idx) => {
-                    if (!line) return null;
-                    let IconComponent = null;
-                    if (line.icon === 'settings') IconComponent = <Settings size={10} className="text-brand-400 shrink-0 inline-block mr-1.5" />;
-                    else if (line.icon === 'brain') IconComponent = <Brain size={10} className="text-brand-400 shrink-0 inline-block mr-1.5 animate-pulse" />;
-                    else if (line.icon === 'zap') IconComponent = <Zap size={10} className="text-brand-400 shrink-0 inline-block mr-1.5" />;
-                    else if (line.icon === 'fileText') IconComponent = <FileText size={10} className="text-brand-400 shrink-0 inline-block mr-1.5" />;
-                    else if (line.icon === 'shield') IconComponent = <Shield size={10} className="text-brand-400 shrink-0 inline-block mr-1.5" />;
-
-                    return (
-                        <p key={idx} className={line.cmd ? 'text-brand-400/70 font-bold font-mono' : 'text-brand-400/90 flex items-center'} style={{ minHeight: '14px' }}>
-                            {IconComponent}
-                            <span>{line.text}</span>
-                        </p>
-                    );
-                })}
-                <span className="inline-block w-1.5 h-3 bg-brand-400 animate-pulse ml-0.5" />
-            </div>
-
-            {/* Glowing progress line */}
-            <div className="w-full bg-brand-500/10 h-[2px] rounded-full mt-3 overflow-hidden relative">
-                <div className="bg-gradient-to-r from-brand-500/10 via-brand-400 to-brand-500/10 h-full rounded-full w-1/3 animate-loading-bar absolute left-0 top-0" />
+            <div className="text-brand-400/85">
+                <span className="text-[#00b857] font-bold mr-1.5">$</span>
+                copilot --prompt "{cleanPrompt}"
             </div>
         </div>
     );
@@ -9263,7 +9211,7 @@ className = {`w-full h-full p-2 bg-[#050b14] ${commentsMode ? 'cursor-crosshair'
                 <div className="flex items-center gap-1.5">
                     <Sparkles size={11} className="text-[#00b857] animate-pulse" />
                     <span className="font-bold bg-gradient-to-r from-emerald-400 via-teal-300 to-emerald-500 bg-clip-text text-transparent uppercase text-[9.5px] tracking-widest font-mono">
-                        AI Copilot Assistant
+                        FilePilot Shell Copilot
                     </span>
                 </div>
                 <button
@@ -9372,7 +9320,7 @@ className = {`w-full h-full p-2 bg-[#050b14] ${commentsMode ? 'cursor-crosshair'
                                         <div className="w-2 h-2 rounded-full bg-brand-500" />
                                     </div>
                                     <span className="font-extrabold bg-gradient-to-r from-brand-400 via-emerald-400 to-brand-600 bg-clip-text text-transparent uppercase text-[10px] tracking-widest font-mono">
-                                        Aether Copilot
+                                        FilePilot Shell Copilot
                                     </span>
                                 </div>
                                 <button
