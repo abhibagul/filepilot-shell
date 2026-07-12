@@ -6077,6 +6077,7 @@ const handleToggleMaximizePane = (paneId: string) => {
                 if (session.term.element !== el) {
                     el.innerHTML = '';
                     session.term.open(el);
+                    safeLoadLigatures(session.term);
                     safeFit(paneId);
 
                     const tab = tabsRef.current.find((t) => t.id === activeTabId);
@@ -6233,6 +6234,15 @@ const handleToggleMaximizePane = (paneId: string) => {
         }
     };
 
+    const safeLoadLigatures = (term: Terminal) => {
+        try {
+            const ligaturesAddon = new LigaturesAddon();
+            term.loadAddon(ligaturesAddon);
+        } catch (err) {
+            console.warn('Failed to load xterm LigaturesAddon:', err);
+        }
+    };
+
     const ensureTerminalConnected = (paneId: string, tab: TerminalTab, mfaResponse?: string) => {
         let session = terminalsRef.current[paneId];
         if (session) return;
@@ -6290,12 +6300,7 @@ const handleToggleMaximizePane = (paneId: string) => {
             }
         }
 
-        try {
-            const ligaturesAddon = new LigaturesAddon();
-            term.loadAddon(ligaturesAddon);
-        } catch (err) {
-            console.warn('Failed to load xterm LigaturesAddon:', err);
-        }
+
 
         term.onTitleChange((title) => {
             if (title && title.trim()) {
@@ -6470,6 +6475,7 @@ const handleToggleMaximizePane = (paneId: string) => {
         if (el) {
             el.innerHTML = '';
             term.open(el);
+            safeLoadLigatures(term);
             if (term.element && term.element.getBoundingClientRect().width > 0) { try { fitAddon.fit(); } catch {} }
             if (!isAnyPopupOpen) {
                 term.focus();
@@ -6732,6 +6738,12 @@ const handleToggleMaximizePane = (paneId: string) => {
                         if (!decoded) return;
 
                         term.write(decoded);
+                        if (isRecordingRef.current[paneId]) {
+                            if (!recordingLogsRef.current[paneId]) {
+                                recordingLogsRef.current[paneId] = [];
+                            }
+                            recordingLogsRef.current[paneId].push({ time: Date.now(), type: 'output', data: decoded });
+                        }
                         if (recordingsRef.current[paneId]) {
                             recordStdoutFrame(paneId, decoded);
                         }
@@ -6966,6 +6978,12 @@ const handleToggleMaximizePane = (paneId: string) => {
                             if (!decoded) return;
 
                             term.write(decoded);
+                            if (isRecordingRef.current[paneId]) {
+                                if (!recordingLogsRef.current[paneId]) {
+                                    recordingLogsRef.current[paneId] = [];
+                                }
+                                recordingLogsRef.current[paneId].push({ time: Date.now(), type: 'output', data: decoded });
+                            }
                             if (recordingsRef.current[paneId]) {
                                 recordStdoutFrame(paneId, decoded);
                             }
@@ -7071,6 +7089,12 @@ const handleToggleMaximizePane = (paneId: string) => {
                         if (!decoded) return;
 
                         term.write(decoded);
+                        if (isRecordingRef.current[paneId]) {
+                            if (!recordingLogsRef.current[paneId]) {
+                                recordingLogsRef.current[paneId] = [];
+                            }
+                            recordingLogsRef.current[paneId].push({ time: Date.now(), type: 'output', data: decoded });
+                        }
                         if (recordingsRef.current[paneId]) {
                             recordStdoutFrame(paneId, decoded);
                         }
