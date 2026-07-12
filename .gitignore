@@ -41,3 +41,7 @@ vault.db-wal
 *.key
 *.backup
 *.bak
+
+# Scratch & temporary workspace files
+scratch/
+savedfile.ts

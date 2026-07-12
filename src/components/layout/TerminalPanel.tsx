@@ -37,7 +37,7 @@ export function TerminalPanel() {
   const activeConnection = useConnectionStore((s) => s.activeConnection);
 
   const [history, setHistory] = useState<TerminalLine[]>([
-    { text: 'FilePilot Direct Access CLI Shell v0.1.0', type: 'system' },
+    { text: 'FilePilot Shell Direct Access CLI v0.1.0', type: 'system' },
     { text: 'Type "help" for a list of available file operations and transfer commands.', type: 'system' },
   ]);
 
@@ -149,7 +149,7 @@ export function TerminalPanel() {
           setHistory((prev) => [
             ...prev,
             { text: '----------------------------------------', type: 'output' },
-            { text: 'FilePilot Available CLI Commands:', type: 'success' },
+            { text: 'FilePilot Shell Available CLI Commands:', type: 'success' },
             { text: '  help                        - Displays this helper list', type: 'output' },
             { text: '  clear | cls                 - Clears the terminal screen', type: 'output' },
             { text: '  theme [matrix|cyber|dracula] - Changes terminal color theme', type: 'output' },

@@ -6,16 +6,22 @@ interface ShortcutsModalProps {
 
 export function ShortcutsModal({ onClose }: ShortcutsModalProps) {
   const shortcutList = [
-    { keys: ['Ctrl', 'Shift', 'P'], desc: 'Open Command Palette' },
-    { keys: ['Ctrl', 'P'], desc: 'Open Quick File Search / Switcher' },
-    { keys: ['Ctrl', 'Alt', 'P'], desc: 'Toggle selected file preview sidebar' },
+    { keys: ['Ctrl', 'K'], desc: 'Open Command Palette' },
     { keys: ['Ctrl', 'N'], desc: 'Open New Connection panel' },
     { keys: ['Ctrl', 'S'], desc: 'Open Settings panel' },
-    { keys: ['Ctrl', 'F'], desc: 'Search current workspace files' },
-    { keys: ['Ctrl', 'R'], desc: 'Refresh directory lists' },
-    { keys: ['Tab'], desc: 'Switch focus between Local and Remote file lists' },
     { keys: ['?'], desc: 'Toggle keyboard shortcuts menu (this panel)' },
     { keys: ['Esc'], desc: 'Close any active overlay modal' },
+    { keys: ['Ctrl', 'Alt', 'A'], desc: 'Ask AI Copilot at cursor position' },
+    { keys: ['Ctrl', 'Alt', 'T'], desc: 'Create a new session tab' },
+    { keys: ['Ctrl', 'Alt', 'W'], desc: 'Close the active session tab' },
+    { keys: ['Ctrl', 'Alt', '→'], desc: 'Navigate to the next session tab' },
+    { keys: ['Ctrl', 'Alt', '←'], desc: 'Navigate to the previous session tab' },
+    { keys: ['Ctrl', 'Alt', 'E'], desc: 'Split pane columns horizontally' },
+    { keys: ['Ctrl', 'Alt', 'O'], desc: 'Split pane rows vertically' },
+    { keys: ['Ctrl', 'Alt', 'N'], desc: 'Focus the next split pane' },
+    { keys: ['Ctrl', 'Alt', 'P'], desc: 'Focus the previous split pane' },
+    { keys: ['Ctrl', 'Alt', 'Z'], desc: 'Toggle Zoom / Maximize active pane' },
+    { keys: ['Ctrl', 'Alt', 'H'], desc: 'Search command history palette' },
   ];
 
   return (
@@ -24,7 +30,7 @@ export function ShortcutsModal({ onClose }: ShortcutsModalProps) {
       <div className="absolute inset-0 bg-black/60 backdrop-blur-sm" onClick={onClose} />
 
       {/* Modal */}
-      <div className="relative w-full max-w-sm bg-surface-1 border border-border rounded-xl shadow-2xl overflow-hidden flex flex-col animate-fade-in text-xs">
+      <div className="relative w-full max-w-md bg-surface-1 border border-border rounded-xl shadow-2xl overflow-hidden flex flex-col animate-fade-in text-xs">
         
         {/* Header */}
         <div className="flex items-center justify-between px-4 py-3 border-b border-border/80 bg-surface-2 shrink-0">
@@ -41,7 +47,7 @@ export function ShortcutsModal({ onClose }: ShortcutsModalProps) {
         </div>
 
         {/* Content */}
-        <div className="flex-1 overflow-y-auto p-4 space-y-3 max-h-[300px]">
+        <div className="flex-1 overflow-y-auto p-4 space-y-3 max-h-[450px]">
           <p className="text-[10px] text-text-muted select-none text-left">
             Use these keyboard hotkeys to navigate the FilePilot client interface with maximum efficiency.
           </p>

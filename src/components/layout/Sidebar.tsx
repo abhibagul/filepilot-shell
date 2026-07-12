@@ -10,15 +10,13 @@ import {
   Copy,
   Trash2,
   X,
-  Folder,
   Keyboard,
   ChevronDown,
   ChevronRight,
   Shield,
   CloudLightning,
-  FileCode,
-  HelpCircle,
-  Play,
+  Folder,
+  Terminal,
 } from 'lucide-react';
 import { useConnectionStore } from '../../stores/connectionStore';
 import { useThemeStore } from '../../stores/themeStore';
@@ -29,7 +27,6 @@ import { useModalStore } from '../../stores/modalStore';
 import type { ConnectionProfile } from '../../types/connection';
 import { exportEncryptedProfiles, importEncryptedProfiles } from '../../lib/tauri-api';
 import * as api from '../../lib/tauri-api';
-import { useMacroStore } from '../../stores/macroStore';
 import { usePluginStore } from '../../stores/pluginStore';
 import { useToastStore } from '../../stores/toastStore';
 
@@ -37,10 +34,9 @@ interface SidebarProps {
   onConnect: () => void;
   onSettings: () => void;
   onShortcuts: () => void;
-  onMigrate: () => void;
 }
 
-export function Sidebar({ onConnect, onSettings, onShortcuts, onMigrate }: SidebarProps) {
+export function Sidebar({ onConnect, onSettings, onShortcuts }: SidebarProps) {
   const profiles = useConnectionStore((s) => s.profiles);
   const registeredPanels = usePluginStore((s) => s.registeredPanels);
   const activeConnection = useConnectionStore((s) => s.activeConnection);
@@ -57,33 +53,11 @@ export function Sidebar({ onConnect, onSettings, onShortcuts, onMigrate }: Sideb
   const { navigateLocal, navigateRemote, setActivePane } = useFileSystemStore();
   const connect = useConnectionStore((s) => s.connect);
 
-  const scripts = useMacroStore((s) => s.scripts);
-  const loadScripts = useMacroStore((s) => s.loadScripts);
-  const confirm = useModalStore((s) => s.confirm);
 
-  useEffect(() => {
-    loadScripts();
-  }, [loadScripts]);
-
-  const [macrosExpanded, setMacrosExpanded] = useState(true);
-  const [contextMacroId, setContextMacroId] = useState<string | null>(null);
-  const [contextMacroPos, setContextMacroPos] = useState<{ x: number; y: number } | null>(null);
-
-  useEffect(() => {
-    const closeMacroMenu = () => {
-      setContextMacroId(null);
-      setContextMacroPos(null);
-    };
-    window.addEventListener('click', closeMacroMenu);
-    window.addEventListener('contextmenu', closeMacroMenu);
-    return () => {
-      window.removeEventListener('click', closeMacroMenu);
-      window.removeEventListener('contextmenu', closeMacroMenu);
-    };
-  }, []);
 
   const [vaults, setVaults] = useState<{ id: string; name: string; url: string; token: string; suspended?: boolean; }[]>([]);
   const [expandedVaults, setExpandedVaults] = useState<Record<string, boolean>>({});
+  const [expandedFolders, setExpandedFolders] = useState<Record<string, boolean>>({});
 
   const loadVaults = async () => {
     try {
@@ -454,6 +428,22 @@ export function Sidebar({ onConnect, onSettings, onShortcuts, onMigrate }: Sideb
         if (profile) {
           alert(`Connecting to "${profile.name}" to navigate to pinned path...`);
           try {
+            const termProtocol = profile.options?.terminal_protocol || (['ssh', 'telnet', 'rlogin', 'raw', 'serial', 'local'].includes(profile.protocol) ? profile.protocol : null);
+            if (termProtocol) {
+              useConnectionStore.setState({
+                lastConnectRequest: {
+                  protocol: termProtocol as any,
+                  host: profile.host,
+                  port: profile.port,
+                  username: profile.username,
+                  password: profile.credential_id || undefined,
+                  options: profile.options,
+                  requestId: crypto.randomUUID(),
+                }
+              });
+              return;
+            }
+
             await connect({
               protocol: profile.protocol,
               host: profile.host,
@@ -483,17 +473,17 @@ export function Sidebar({ onConnect, onSettings, onShortcuts, onMigrate }: Sideb
       <div className="flex items-center gap-2 px-4 py-3 border-b border-border">
         <img src="/filepilotico.png" alt="FilePilot Logo" className="w-8 h-8 object-contain shadow-md" />
         <div className="text-left">
-          <h1 className="text-sm font-bold text-text-primary tracking-tight">FilePilot</h1>
+          <h1 className="text-sm font-bold text-text-primary tracking-tight">FilePilot Shell</h1>
           <p className="text-[10px] text-text-muted">v0.1.0</p>
         </div>
       </div>
 
-      {/* Quick Connect & Migration */}
-      <div className="px-3 pt-3 pb-2 flex flex-col gap-1.5">
+      {/* Quick Connect & Local Terminal */}
+      <div className="px-3 pt-3 pb-2 flex flex-col gap-2 shrink-0">
         <button
           onClick={onConnect}
-          className="flex items-center gap-2 w-full px-3 py-2 rounded-lg
-                     bg-brand-600 hover:bg-brand-700 text-white text-xs font-medium
+          className="flex items-center justify-center gap-2 w-full px-3 py-2 rounded-lg
+                     bg-brand-600 hover:bg-brand-700 text-white text-xs font-bold
                      transition-all duration-150 shadow-sm shadow-brand-600/20
                      hover:shadow-md hover:shadow-brand-600/30 active:scale-[0.98] cursor-pointer border-none"
         >
@@ -501,89 +491,20 @@ export function Sidebar({ onConnect, onSettings, onShortcuts, onMigrate }: Sideb
           Quick Connect
         </button>
         <button
-          onClick={onMigrate}
-          className="flex items-center gap-2 w-full px-3 py-2 rounded-lg
-                     bg-[#001721] hover:bg-[#002534] border border-[#113243] hover:border-[#00b857]/45 text-[#00b857] text-xs font-medium
-                     transition-all duration-150 shadow-sm active:scale-[0.98] cursor-pointer"
+          onClick={() => window.dispatchEvent(new CustomEvent('open-local-terminal'))}
+          className="flex items-center justify-center gap-2 w-full px-3 py-2 rounded-lg
+                     bg-slate-900 hover:bg-slate-800 text-slate-200 text-xs font-bold border border-slate-800
+                     transition-all duration-150 hover:text-white active:scale-[0.98] cursor-pointer"
         >
-          <CloudLightning size={14} />
-          Migration Wizard
+          <Terminal size={14} className="text-[#00b857]" />
+          Local Terminal
         </button>
-
       </div>
 
       {/* Accordions Container */}
       <div className="flex-1 overflow-y-auto px-2 py-1 space-y-4">
-        
-        {/* Local Files Accordion */}
-        <div className="space-y-1">
-          <span className="text-[10px] font-bold uppercase tracking-wider text-text-muted px-2 block text-left">
-            Local Workspaces
-          </span>
-          <LocalAccordionItem onPinClick={handlePinClick} />
-        </div>
 
-        {/* Automation Macros Accordion */}
-        <div className="space-y-1">
-          <div className="flex items-center justify-between px-2 py-1">
-            <button
-              onClick={() => setMacrosExpanded(!macrosExpanded)}
-              className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-text-muted hover:text-text-primary transition-colors cursor-pointer border-none bg-transparent"
-            >
-              {macrosExpanded ? <ChevronDown size={11} /> : <ChevronRight size={11} />}
-              <span>Automation Macros</span>
-            </button>
-            <button
-              onClick={() => {
-                const newId = `script-${Date.now()}`;
-                const newScript = {
-                  id: newId,
-                  name: 'New Script',
-                  code: `// Write macro here\nfp.log("Running...");`,
-                };
-                useMacroStore.getState().saveScript(newScript);
-                useFileSystemStore.getState().addMacroEditorTab(newId, 'New Script');
-              }}
-              title="Create new macro"
-              className="p-1 rounded hover:bg-surface-3 text-text-muted hover:text-[#00b857] transition-colors cursor-pointer border-none bg-transparent"
-            >
-              <Plus size={11} />
-            </button>
-          </div>
-          
-          {macrosExpanded && (
-            <div className="space-y-0.5 px-1.5 border-l border-border/30 ml-3.5 pl-2 animate-fade-in text-left">
-              {/* API Docs Item */}
-              <div
-                onClick={() => useFileSystemStore.getState().addMacroDocsTab()}
-                className="flex items-center gap-2 px-2.5 py-1.5 rounded-md hover:bg-surface-hover text-text-secondary hover:text-[#00b857] transition-all text-[11px] cursor-pointer"
-              >
-                <HelpCircle size={12} className="text-cyan-405 shrink-0" />
-                <span className="font-semibold">API Reference Docs</span>
-              </div>
 
-              {/* List all scripts */}
-              {scripts.map((s) => (
-                <div
-                  key={s.id}
-                  onClick={() => useFileSystemStore.getState().addMacroEditorTab(s.id, s.name)}
-                  onContextMenu={(e) => {
-                    e.preventDefault();
-                    e.stopPropagation();
-                    setContextMacroId(s.id);
-                    setContextMacroPos({ x: e.clientX, y: e.clientY });
-                  }}
-                  className="flex items-center justify-between px-2.5 py-1.5 rounded-md hover:bg-surface-hover text-text-secondary hover:text-white transition-all text-[11px] cursor-pointer group/item"
-                >
-                  <div className="flex items-center gap-2 min-w-0">
-                    <FileCode size={12} className="text-[#00b857] shrink-0" />
-                    <span className="truncate">{s.name}</span>
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
 
         {/* Dynamic Plugin Panels */}
         {registeredPanels.length > 0 && (
@@ -643,9 +564,61 @@ export function Sidebar({ onConnect, onSettings, onShortcuts, onMigrate }: Sideb
                 </p>
               );
             }
+
+            // Group profiles by first non-system tag
+            const groups: Record<string, ConnectionProfile[]> = {};
+            const rootProfiles: ConnectionProfile[] = [];
+
+            regularProfiles.forEach(p => {
+              const folderTag = p.tags?.find(t => t !== 'enterprise' && !t.startsWith('vault:'));
+              if (folderTag) {
+                if (!groups[folderTag]) groups[folderTag] = [];
+                groups[folderTag].push(p);
+              } else {
+                rootProfiles.push(p);
+              }
+            });
+
             return (
-              <div className="space-y-0.5">
-                {regularProfiles.map((profile) => (
+              <div className="space-y-1">
+                {/* Render tag folders */}
+                {Object.entries(groups).map(([folderName, folderProfiles]) => {
+                  const isFolderExpanded = expandedFolders[folderName] ?? false;
+                  return (
+                    <div key={folderName} className="space-y-0.5">
+                      <div
+                        onClick={() => setExpandedFolders(prev => ({ ...prev, [folderName]: !isFolderExpanded }))}
+                        className="flex items-center gap-1.5 px-2 py-1 rounded hover:bg-surface-hover text-text-secondary hover:text-text-primary cursor-pointer select-none transition-colors duration-100 text-[11px] font-semibold"
+                      >
+                        <ChevronRight
+                          size={11}
+                          className={`transform transition-transform shrink-0 ${isFolderExpanded ? 'rotate-90 text-text-secondary' : 'text-text-muted'}`}
+                        />
+                        <Folder size={12} className="text-brand-500 shrink-0" />
+                        <span className="truncate flex-1 text-left">{folderName}</span>
+                        <span className="text-[9px] text-text-muted bg-surface-3 px-1.5 py-0.25 rounded-full font-mono shrink-0">
+                          {folderProfiles.length}
+                        </span>
+                      </div>
+                      
+                      {isFolderExpanded && (
+                        <div className="pl-3 border-l border-border/20 ml-3.5 space-y-0.5 mt-0.5">
+                          {folderProfiles.map((profile) => (
+                            <ProfileItem
+                              key={profile.id}
+                              profile={profile}
+                              isActive={activeConnection?.connection_id === profile.id}
+                              onPinClick={handlePinClick}
+                            />
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+
+                {/* Render uncategorized root profiles */}
+                {rootProfiles.map((profile) => (
                   <ProfileItem
                     key={profile.id}
                     profile={profile}
@@ -804,141 +777,12 @@ export function Sidebar({ onConnect, onSettings, onShortcuts, onMigrate }: Sideb
         </button>
       </div>
 
-      {/* Context Menu overlay */}
-      {contextMacroId && contextMacroPos && (
-        <div
-          style={{
-            position: 'fixed',
-            left: contextMacroPos.x,
-            top: contextMacroPos.y,
-            zIndex: 9999
-          }}
-          className="min-w-[160px] bg-surface-1 border border-border rounded-lg shadow-xl py-1 text-xs text-text-primary animate-fade-in flex flex-col"
-          onClick={(e) => e.stopPropagation()}
-        >
-          <button
-            onClick={() => {
-              const activeScript = scripts.find(s => s.id === contextMacroId);
-              if (activeScript) {
-                useFileSystemStore.getState().addMacroEditorTab(contextMacroId, activeScript.name);
-                setTimeout(() => {
-                  window.dispatchEvent(new CustomEvent('run-macro', {
-                    detail: { scriptId: contextMacroId }
-                  }));
-                }, 100);
-              }
-              setContextMacroId(null);
-              setContextMacroPos(null);
-            }}
-            className="flex items-center gap-2 w-full px-3 py-2 text-left hover:bg-slate-50 hover:text-[#00b857] transition-colors border-none bg-transparent cursor-pointer font-semibold text-slate-700"
-          >
-            <Play size={12} className="text-[#00b857]" />
-            <span>Run Macro</span>
-          </button>
 
-          <button
-            onClick={() => {
-              const activeScript = scripts.find(s => s.id === contextMacroId);
-              if (activeScript) {
-                const cloneId = `script-${Date.now()}`;
-                const cloneScript = {
-                  id: cloneId,
-                  name: `${activeScript.name} (Copy)`,
-                  code: activeScript.code,
-                };
-                useMacroStore.getState().saveScript(cloneScript);
-                useFileSystemStore.getState().addMacroEditorTab(cloneId, cloneScript.name);
-              }
-              setContextMacroId(null);
-              setContextMacroPos(null);
-            }}
-            className="flex items-center gap-2 w-full px-3 py-2 text-left hover:bg-slate-50 hover:text-[#00b857] transition-colors border-none bg-transparent cursor-pointer font-semibold text-slate-700 border-t border-slate-100"
-          >
-            <Copy size={12} />
-            <span>Duplicate Macro</span>
-          </button>
-
-          <button
-            onClick={async () => {
-              const activeScript = scripts.find(s => s.id === contextMacroId);
-              const targetId = contextMacroId;
-              
-              // Close context menu dropdown instantly
-              setContextMacroId(null);
-              setContextMacroPos(null);
-
-              if (activeScript && targetId) {
-                if (await confirm('Delete Script', `Are you sure you want to delete "${activeScript.name}"?`)) {
-                  useMacroStore.getState().deleteScript(targetId);
-                  const openTab = useFileSystemStore.getState().tabs.find(t => t.type === 'macro-editor' && t.macroScriptId === targetId);
-                  if (openTab) {
-                    useFileSystemStore.getState().closeTab(openTab.id);
-                  }
-                }
-              }
-            }}
-            className="flex items-center gap-2 w-full px-3 py-2 text-left hover:bg-slate-50 hover:text-red-600 transition-colors border-none bg-transparent cursor-pointer font-semibold text-slate-700 border-t border-slate-100"
-          >
-            <Trash2 size={12} className="text-red-500" />
-            <span>Delete Macro</span>
-          </button>
-        </div>
-      )}
     </div>
   );
 }
 
-function LocalAccordionItem({ onPinClick }: { onPinClick: (pin: PinnedItem) => void }) {
-  const [isExpanded, setIsExpanded] = useState(false);
-  const pinnedItems = useBookmarkStore((s) => s.pinnedItems);
-  const unpinItem = useBookmarkStore((s) => s.unpinItem);
-  
-  const localPins = pinnedItems.filter((p) => p.isLocal);
-  
-  return (
-    <div className="space-y-0.5">
-      <button
-        onClick={() => setIsExpanded(!isExpanded)}
-        className="flex items-center gap-2 w-full px-2 py-1.5 rounded-md text-left hover:bg-surface-hover text-text-secondary hover:text-text-primary transition-colors cursor-pointer border-none bg-transparent"
-      >
-        <Folder size={13} className="text-text-muted shrink-0" />
-        <div className="flex-1 min-w-0 flex items-center justify-between">
-          <span className="text-xs font-semibold">Local Drives & Folders</span>
-          <span className="text-[10px] text-text-muted font-mono font-semibold">({localPins.length})</span>
-        </div>
-      </button>
-      
-      {isExpanded && (
-        <div className="space-y-0.5 mt-0.5 border-l border-border/30 ml-3.5 pl-2 animate-fade-in text-left">
-          {localPins.length === 0 ? (
-            <div className="px-2 py-1 text-[10px] text-text-muted italic">No local pinned folders</div>
-          ) : (
-            localPins.map((pin) => (
-              <div
-                key={pin.id}
-                onClick={() => onPinClick(pin)}
-                className="flex items-center justify-between w-full px-2 py-1 rounded hover:bg-surface-hover text-text-secondary hover:text-text-primary text-[11px] group cursor-pointer transition-colors"
-              >
-                <span className="truncate font-semibold flex-1 py-0.5">{pin.name}</span>
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    unpinItem(pin.id);
-                  }}
-                  className="hidden group-hover:block p-0.5 rounded text-text-muted hover:text-accent-red transition-colors border-none bg-transparent cursor-pointer"
-                  title="Remove Bookmark"
-                >
-                  <X size={10} />
-                </button>
-              </div>
-            ))
-          )}
-        </div>
-      )}
-    </div>
-  );
-}
+
 
 function ProfileItem({
   profile,
@@ -968,6 +812,22 @@ function ProfileItem({
     }
     setIsExpanded(!isExpanded);
     try {
+      const termProtocol = profile.options?.terminal_protocol || (['ssh', 'telnet', 'rlogin', 'raw', 'serial', 'local'].includes(profile.protocol) ? profile.protocol : null);
+      if (termProtocol) {
+        useConnectionStore.setState({
+          lastConnectRequest: {
+            protocol: termProtocol as any,
+            host: profile.host,
+            port: profile.port,
+            username: profile.username,
+            password: profile.credential_id || undefined,
+            options: profile.options,
+            requestId: crypto.randomUUID(),
+          }
+        });
+        return;
+      }
+
       await connect({
         protocol: profile.protocol,
         host: profile.host,
@@ -1034,7 +894,7 @@ function ProfileItem({
             </div>
           </div>
           <div className="text-[10px] text-text-muted truncate mt-0.5">
-            {profile.protocol.toUpperCase()} · {profile.host}
+            {(profile.options?.terminal_protocol || profile.protocol).toUpperCase()} · {profile.host}
           </div>
         </div>
 

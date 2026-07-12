@@ -172,3 +172,161 @@ pub async fn duplicate_profile(
 
     Ok(())
 }
+
+#[tauri::command]
+pub async fn import_ssh_config(
+    state: State<'_, AppState>,
+) -> Result<u32, String> {
+    let home = match std::env::var_os("USERPROFILE")
+        .map(std::path::PathBuf::from)
+        .or_else(|| {
+            let home = std::env::var_os("HOMEDRIVE")?;
+            let path = std::env::var_os("HOMEPATH")?;
+            Some(std::path::PathBuf::from(home).join(path))
+        })
+        .or_else(|| std::env::var_os("HOME").map(std::path::PathBuf::from)) {
+            Some(p) => p,
+            None => return Err("Could not find user home directory".to_string()),
+        };
+
+    let ssh_config_path = home.join(".ssh").join("config");
+    if !ssh_config_path.exists() {
+        return Err(format!("SSH config file not found at {:?}", ssh_config_path));
+    }
+
+    let content = std::fs::read_to_string(&ssh_config_path)
+        .map_err(|e| format!("Failed to read SSH config file: {}", e))?;
+
+    let pool = state.get_db().await?;
+    let existing_profiles = connection_profiles::list_profiles(&pool)
+        .await
+        .map_err(|e| format!("Failed to list profiles: {}", e))?;
+
+    let expand_tilde = |path: &str, home_path: &std::path::Path| -> String {
+        if path.starts_with("~/") {
+            home_path.join(&path[2..]).to_string_lossy().to_string()
+        } else if path.starts_with("~\\") {
+            home_path.join(&path[2..]).to_string_lossy().to_string()
+        } else {
+            path.to_string()
+        }
+    };
+
+    let mut imported_count = 0;
+    struct SshConfigEntry {
+        name: String,
+        host: String,
+        user: Option<String>,
+        port: Option<u16>,
+        identity_file: Option<String>,
+    }
+
+    let mut entry: Option<SshConfigEntry> = None;
+
+    for line in content.lines() {
+        let trimmed = line.trim();
+        if trimmed.is_empty() || trimmed.starts_with('#') {
+            continue;
+        }
+
+        // Handle keys and values separated by whitespace or '='
+        let parts: Vec<&str> = if trimmed.contains('=') {
+            trimmed.splitn(2, '=').map(|s| s.trim()).collect()
+        } else {
+            trimmed.splitn(2, |c: char| c.is_whitespace()).map(|s| s.trim()).collect()
+        };
+
+        if parts.len() < 2 {
+            continue;
+        }
+
+        let key = parts[0].to_lowercase();
+        let val = parts[1].trim_matches('"').trim();
+
+        if key == "host" {
+            // Flush current entry
+            if let Some(e) = entry.take() {
+                if !e.host.is_empty() && e.name != "*" {
+                    let is_duplicate = existing_profiles.iter().any(|p| {
+                        p.host == e.host && p.name == e.name
+                    });
+                    if !is_duplicate {
+                        let mut options = std::collections::HashMap::new();
+                        if let Some(ref id_file) = e.identity_file {
+                            options.insert("private_key_path".to_string(), id_file.clone());
+                        }
+                        let new_profile = ConnectionProfile {
+                            id: uuid::Uuid::new_v4().to_string(),
+                            name: e.name.clone(),
+                            protocol: filepilot_core::provider::Protocol::Sftp,
+                            host: e.host.clone(),
+                            port: e.port,
+                            username: e.user.clone(),
+                            credential_id: None,
+                            options,
+                            folder: None,
+                            tags: vec!["ssh-config-import".to_string()],
+                            created_at: None,
+                            updated_at: None,
+                        };
+                        let _ = connection_profiles::create_profile(&pool, &new_profile).await;
+                        imported_count += 1;
+                    }
+                }
+            }
+            entry = Some(SshConfigEntry {
+                name: val.to_string(),
+                host: String::new(),
+                user: None,
+                port: None,
+                identity_file: None,
+            });
+        } else if let Some(ref mut e) = entry {
+            if key == "hostname" {
+                e.host = val.to_string();
+            } else if key == "user" {
+                e.user = Some(val.to_string());
+            } else if key == "port" {
+                if let Ok(p) = val.parse::<u16>() {
+                    e.port = Some(p);
+                }
+            } else if key == "identityfile" {
+                e.identity_file = Some(expand_tilde(val, &home));
+            }
+        }
+    }
+
+    // Flush last entry
+    if let Some(e) = entry.take() {
+        if !e.host.is_empty() && e.name != "*" {
+            let is_duplicate = existing_profiles.iter().any(|p| {
+                p.host == e.host && p.name == e.name
+            });
+            if !is_duplicate {
+                let mut options = std::collections::HashMap::new();
+                if let Some(ref id_file) = e.identity_file {
+                    options.insert("private_key_path".to_string(), id_file.clone());
+                }
+                let new_profile = ConnectionProfile {
+                    id: uuid::Uuid::new_v4().to_string(),
+                    name: e.name.clone(),
+                    protocol: filepilot_core::provider::Protocol::Sftp,
+                    host: e.host.clone(),
+                    port: e.port,
+                    username: e.user.clone(),
+                    credential_id: None,
+                    options,
+                    folder: None,
+                    tags: vec!["ssh-config-import".to_string()],
+                    created_at: None,
+                    updated_at: None,
+                };
+                let _ = connection_profiles::create_profile(&pool, &new_profile).await;
+                imported_count += 1;
+            }
+        }
+    }
+
+    Ok(imported_count)
+}
+

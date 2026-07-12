@@ -14,4 +14,7 @@ pub mod sync;
 pub mod archive;
 pub mod plugin;
 pub mod git;
+pub mod cloud_sync;
+pub mod tunnels;
+pub mod collab;
 

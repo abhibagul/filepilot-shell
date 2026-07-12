@@ -8,6 +8,8 @@ import { useConnectionStore } from '../../stores/connectionStore';
 import { useModalStore } from '../../stores/modalStore';
 import * as api from '../../lib/tauri-api';
 import { useThemeStore } from '../../stores/themeStore';
+import { useMacroStore } from '../../stores/macroStore';
+import { runMacroInSandbox } from '../../lib/macroSandbox';
 
 interface PaletteItem {
   id: string;
@@ -379,7 +381,21 @@ export function CommandPalette() {
     shortcut: p.protocol?.toUpperCase() || '',
     icon: Server,
     action: async () => {
-      alert(`Connecting to "${p.name}"...`);
+      const termProtocol = p.options?.terminal_protocol || (['ssh', 'telnet', 'rlogin', 'raw', 'serial', 'local'].includes(p.protocol) ? p.protocol : null);
+      if (termProtocol) {
+        useConnectionStore.setState({
+          lastConnectRequest: {
+            protocol: termProtocol as any,
+            host: p.host,
+            port: p.port,
+            username: p.username,
+            password: p.credential_id || undefined,
+            options: p.options,
+            requestId: crypto.randomUUID(),
+          }
+        });
+        return;
+      }
       try {
         await connect({
           protocol: p.protocol,
@@ -434,7 +450,20 @@ export function CommandPalette() {
     }
   });
 
-  const allCommands = [...staticCommands, ...profileCommands, ...activeConnCommands];
+  const scripts = useMacroStore.getState().scripts || [];
+  const macroCommands: PaletteItem[] = scripts.map((script) => ({
+    id: `run-macro-${script.id || script.name}`,
+    name: `Run Macro Automation: ${script.name}`,
+    category: 'Macros & Automations',
+    icon: FileCode,
+    action: () => {
+      runMacroInSandbox(script.code).catch(err => {
+        console.error(`Macro execution failed:`, err);
+      });
+    }
+  }));
+
+  const allCommands = [...staticCommands, ...profileCommands, ...activeConnCommands, ...macroCommands];
 
   // Resolve files list
   const activeEntries = activePane === 'local' ? localEntries : remoteEntries;

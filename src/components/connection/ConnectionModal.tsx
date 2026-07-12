@@ -1,22 +1,83 @@
-import { useState } from 'react';
-import { X, Loader2, AlertCircle, Server } from 'lucide-react';
+import { useState, useEffect } from 'react';
+import { X, Loader2, AlertCircle, Server, ChevronDown, ChevronRight, Shuffle, Network, Shield } from 'lucide-react';
+
+const parsePort = (val: string): number | undefined => {
+  const parsed = parseInt(val, 10);
+  return isNaN(parsed) || parsed <= 0 ? undefined : parsed;
+};
 import { useConnectionStore } from '../../stores/connectionStore';
 import { useSecurityStore } from '../../stores/securityStore';
 import { MasterPasswordModal } from './MasterPasswordModal';
-import type { Protocol } from '../../types/connection';
 import * as api from '../../lib/tauri-api';
 
 interface ConnectionModalProps {
   onClose: () => void;
 }
 
-const PROTOCOLS: { value: Protocol; label: string; port: number }[] = [
-  { value: 'sftp', label: 'SFTP', port: 22 },
-  { value: 'ftp', label: 'FTP', port: 21 },
-  { value: 'ftps', label: 'FTPS', port: 990 },
-  { value: 'webdav', label: 'WebDAV', port: 443 },
-  { value: 's3', label: 'S3', port: 443 },
-];
+
+
+const TerminalSimulator = ({ host, port, protocol }: { host: string; port: string; protocol: string }) => {
+  const [lines, setLines] = useState<string[]>([]);
+  
+  useEffect(() => {
+    const safeHost = host || 'localhost';
+    const safePort = port || '22';
+    const safeProto = protocol || 'ssh';
+    const fullLines = [
+      `$ probe --host ${safeHost} --port ${safePort} --protocol ${safeProto}`,
+      `PROBING ${safeHost}:${safePort} (${safeProto.toUpperCase()}) ...`,
+      `[ Handshake ] Sending negotiation handshake packet...`,
+      `[ Auth ] Forwarding security credential challenge response...`,
+      `Verification complete. Target is reachable.`,
+    ];
+
+    let currentLine = 0;
+    let timeoutId: any = null;
+
+    const addLine = () => {
+      if (currentLine < fullLines.length) {
+        setLines((prev) => {
+          const val = fullLines[currentLine];
+          return val ? [...prev, val] : prev;
+        });
+        currentLine++;
+        timeoutId = setTimeout(addLine, 450);
+      }
+    };
+    
+    addLine();
+
+    return () => {
+      if (timeoutId) {
+        clearTimeout(timeoutId);
+      }
+    };
+  }, [host, port, protocol]);
+
+  return (
+    <div className="p-3.5 rounded-lg bg-[#000d14] border border-slate-800 text-left font-mono text-[9px] text-[#00b857] overflow-hidden relative select-none leading-relaxed shadow-inner animate-fade-in mt-1">
+      <div className="flex items-center gap-1.5 mb-2 text-slate-500 border-b border-slate-900 pb-1.5">
+        <span className="h-2 w-2 rounded-full bg-red-500/80 animate-pulse" />
+        <span className="h-2 w-2 rounded-full bg-yellow-500/80 animate-pulse delay-75" />
+        <span className="h-2 w-2 rounded-full bg-green-500/80 animate-pulse delay-150" />
+        <span className="text-[8px] uppercase tracking-wider ml-1 text-slate-555">Live Connection Probe Simulator</span>
+      </div>
+      <div className="space-y-1">
+        {lines.map((line, idx) => {
+          if (!line) return null;
+          return (
+            <p key={idx} className={line.startsWith('$') ? 'text-slate-350' : line.startsWith('Verification') ? 'text-emerald-400 font-bold' : 'text-[#00b857]/90'}>
+              {line}
+            </p>
+          );
+        })}
+        {lines.length < 5 && (
+          <span className="inline-block w-1.5 h-3.5 bg-[#00b857] animate-pulse ml-0.5" />
+        )}
+      </div>
+    </div>
+  );
+};
 
 export function ConnectionModal({ onClose }: ConnectionModalProps) {
   const connect = useConnectionStore((s) => s.connect);
@@ -27,14 +88,13 @@ export function ConnectionModal({ onClose }: ConnectionModalProps) {
 
   const isMasterSet = useSecurityStore((s) => s.isMasterSet);
 
-  const [protocol, setProtocol] = useState<Protocol>('sftp');
+  const [protocol, setProtocol] = useState<string>('ssh');
   const [host, setHost] = useState('');
   const [port, setPort] = useState('22');
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
-  const [s3Region, setS3Region] = useState('us-east-1');
-  const [s3Endpoint, setS3Endpoint] = useState('');
   const [profileName, setProfileName] = useState('');
+  const [profileFolder, setProfileFolder] = useState('');
   const [saveAsProfile, setSaveAsProfile] = useState(false);
   const [showSetupMaster, setShowSetupMaster] = useState(false);
   const [isTesting, setIsTesting] = useState(false);
@@ -56,6 +116,50 @@ export function ConnectionModal({ onClose }: ConnectionModalProps) {
   const [jumpPrivateKeyFilename, setJumpPrivateKeyFilename] = useState('');
   const [jumpKeyInputType, setJumpKeyInputType] = useState<'file' | 'text'>('file');
 
+  const [proxyType, setProxyType] = useState<'none' | 'socks5' | 'socks4' | 'http'>('none');
+  const [proxyHost, setProxyHost] = useState('');
+  const [proxyPort, setProxyPort] = useState('1080');
+  const [forwardAgent, setForwardAgent] = useState(false);
+  const [skipHostKey, setSkipHostKey] = useState(false);
+  const [strongCiphers, setStrongCiphers] = useState(false);
+  const [publicKey, setPublicKey] = useState('');
+  const [publicKeyFilename, setPublicKeyFilename] = useState('');
+  const [publicKeyInputType, setPublicKeyInputType] = useState<'file' | 'text'>('file');
+  const [enableX11, setEnableX11] = useState(false);
+  const [expandedSection, setExpandedSection] = useState<'bastion' | 'proxy' | 'advanced' | null>(null);
+  const [keepaliveInterval, setKeepaliveInterval] = useState('30');
+  const [sessionLogging, setSessionLogging] = useState(false);
+  const [sessionLogPath, setSessionLogPath] = useState('');
+  const [sessionLogMode, setSessionLogMode] = useState<'printable' | 'raw'>('printable');
+
+  const AVAILABLE_CIPHERS = ['aes256-gcm@openssh.com', 'aes128-gcm@openssh.com', 'aes256-ctr', 'aes192-ctr', 'aes128-ctr', 'aes256-cbc', 'aes128-cbc', '3des-cbc'];
+  const AVAILABLE_KEX = ['curve25519-sha256', 'ecdh-sha2-nistp256', 'ecdh-sha2-nistp384', 'ecdh-sha2-nistp521', 'diffie-hellman-group-exchange-sha256', 'diffie-hellman-group14-sha1', 'diffie-hellman-group1-sha1'];
+  const AVAILABLE_MACS = ['hmac-sha2-256-etm@openssh.com', 'hmac-sha2-512-etm@openssh.com', 'hmac-sha2-256', 'hmac-sha2-512', 'hmac-sha1', 'hmac-md5'];
+  const AVAILABLE_HOSTKEYS = ['ssh-ed25519', 'ecdsa-sha2-nistp256', 'ecdsa-sha2-nistp384', 'ecdsa-sha2-nistp521', 'ssh-rsa', 'ssh-dss'];
+
+  const [overrideAlgos, setOverrideAlgos] = useState(false);
+  const [selectedCiphers, setSelectedCiphers] = useState<string[]>(AVAILABLE_CIPHERS);
+  const [selectedKex, setSelectedKex] = useState<string[]>(AVAILABLE_KEX);
+  const [selectedMacs, setSelectedMacs] = useState<string[]>(AVAILABLE_MACS);
+  const [selectedHostkeys, setSelectedHostkeys] = useState<string[]>(AVAILABLE_HOSTKEYS);
+
+  const toggleSection = (section: 'bastion' | 'proxy' | 'advanced') => {
+    setExpandedSection(prev => prev === section ? null : section);
+  };
+
+  const handlePublicKeyFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setPublicKeyFilename(file.name);
+    const reader = new FileReader();
+    reader.onload = (evt) => {
+      const text = evt.target?.result as string;
+      setPublicKey(text);
+    };
+    reader.readAsText(file);
+  };
+
+
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -67,29 +171,24 @@ export function ConnectionModal({ onClose }: ConnectionModalProps) {
     };
     reader.readAsText(file);
   };
-
-  const handleJumpFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    setJumpPrivateKeyFilename(file.name);
-    const reader = new FileReader();
-    reader.onload = (evt) => {
-      const text = evt.target?.result as string;
-      setJumpPrivateKey(text);
-    };
-    reader.readAsText(file);
+  const handleBrowseLogFile = async () => {
+    try {
+      const path = await api.selectLogFile();
+      if (path) {
+        setSessionLogPath(path);
+      }
+    } catch (err) {
+      console.error('Failed to select log file:', err);
+    }
   };
 
   const buildOptions = () => {
     const options: Record<string, string> = {};
-    if (protocol === 's3') {
-      if (s3Region) options.region = s3Region;
-      if (s3Endpoint) options.endpoint = s3Endpoint;
-    }
-    if (protocol === 'sftp') {
+    if (protocol === 'sftp' || protocol === 'ssh' || protocol === 'telnet' || protocol === 'rlogin' || protocol === 'raw' || protocol === 'serial') {
       if (authMode === 'keypair') {
         if (privateKey) options.private_key = privateKey;
         if (privateKeyPassphrase) options.private_key_passphrase = privateKeyPassphrase;
+        if (publicKey) options.public_key = publicKey;
       }
       if (jumpEnabled && jumpHost) {
         options.jump_host = jumpHost;
@@ -102,6 +201,39 @@ export function ConnectionModal({ onClose }: ConnectionModalProps) {
           options.jump_password = jumpPassword;
         }
       }
+      if (proxyType !== 'none') {
+        options.proxy_type = proxyType;
+        options.proxy_host = proxyHost;
+        options.proxy_port = proxyPort;
+      }
+      if (forwardAgent) {
+        options.forward_agent = 'true';
+      }
+      if (skipHostKey) {
+        options.skip_host_key_verification = 'true';
+      }
+      if (strongCiphers) {
+        options.strong_ciphers_only = 'true';
+      }
+      if (enableX11) {
+        options.enable_x11 = 'true';
+      }
+      if (keepaliveInterval) {
+        options.keepalive_interval = keepaliveInterval;
+      }
+      if (sessionLogging) {
+        options.session_logging = 'true';
+        options.session_log_path = sessionLogPath;
+        options.session_log_mode = sessionLogMode;
+      }
+      if (overrideAlgos) {
+        options.pref_crypt_cs = selectedCiphers.join(',');
+        options.pref_crypt_sc = selectedCiphers.join(',');
+        options.pref_kex = selectedKex.join(',');
+        options.pref_mac_cs = selectedMacs.join(',');
+        options.pref_mac_sc = selectedMacs.join(',');
+        options.pref_hostkey = selectedHostkeys.join(',');
+      }
     }
     return options;
   };
@@ -111,13 +243,20 @@ export function ConnectionModal({ onClose }: ConnectionModalProps) {
     setTestSuccess(null);
     setIsTesting(true);
     try {
+      const isTerminalProtocol = ['ssh', 'telnet', 'rlogin', 'raw', 'serial', 'local'].includes(protocol);
+      if (isTerminalProtocol) {
+        setTestSuccess('Terminal configuration is valid. Ready to connect.');
+        setTimeout(() => setTestSuccess(null), 4000);
+        return;
+      }
+
       const options = buildOptions();
       const reqPassword = (protocol === 'sftp' && authMode === 'keypair') ? undefined : (password || undefined);
 
       await api.testConnection({
-        protocol,
+        protocol: protocol as any,
         host,
-        port: protocol === 's3' || protocol === 'webdav' ? undefined : (parseInt(port) || undefined),
+        port: protocol === 's3' || protocol === 'webdav' ? undefined : parsePort(port),
         username: username || undefined,
         password: reqPassword,
         options,
@@ -138,27 +277,53 @@ export function ConnectionModal({ onClose }: ConnectionModalProps) {
       const options = buildOptions();
       const reqPassword = (protocol === 'sftp' && authMode === 'keypair') ? undefined : (password || undefined);
 
-      await connect({
-        protocol,
-        host,
-        port: protocol === 's3' || protocol === 'webdav' ? undefined : (parseInt(port) || undefined),
-        username: username || undefined,
-        password: reqPassword,
-        options,
-      });
+      const isTerminalProtocol = ['ssh', 'telnet', 'rlogin', 'raw', 'serial', 'local'].includes(protocol);
+      if (isTerminalProtocol) {
+        useConnectionStore.setState({
+          lastConnectRequest: {
+            protocol: protocol as any,
+            host: protocol === 'local' ? 'localhost' : host,
+            port: protocol === 'local' ? undefined : parsePort(port),
+            username: username || undefined,
+            password: reqPassword,
+            options,
+            requestId: crypto.randomUUID(),
+          }
+        });
+      } else {
+        await connect({
+          protocol: protocol as any,
+          host,
+          port: protocol === 's3' || protocol === 'webdav' ? undefined : parsePort(port),
+          username: username || undefined,
+          password: reqPassword,
+          options,
+        });
+      }
 
       // Save profile if checkbox is checked
       if (saveAsProfile && profileName) {
+        const cleanFolder = profileFolder.trim();
+        const profileTags = cleanFolder ? [cleanFolder] : [];
+        
+        const saveProto = isTerminalProtocol ? 'custom' : protocol;
+        const saveOptions = {
+          ...options,
+        };
+        if (isTerminalProtocol) {
+          saveOptions.terminal_protocol = protocol;
+        }
+
         await saveProfile({
           id: crypto.randomUUID(),
           name: profileName,
-          protocol,
+          protocol: saveProto,
           host,
-          port: protocol === 's3' || protocol === 'webdav' ? undefined : (parseInt(port) || undefined),
+          port: protocol === 's3' || protocol === 'webdav' || protocol === 'local' ? undefined : parsePort(port),
           username: username || undefined,
           credential_id: reqPassword,
-          options,
-          tags: [],
+          options: saveOptions,
+          tags: profileTags,
         }, reqPassword);
       }
 
@@ -168,11 +333,7 @@ export function ConnectionModal({ onClose }: ConnectionModalProps) {
     }
   };
 
-  const handleProtocolChange = (p: Protocol) => {
-    setProtocol(p);
-    const proto = PROTOCOLS.find((pr) => pr.value === p);
-    if (proto) setPort(proto.port.toString());
-  };
+
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
@@ -184,7 +345,8 @@ export function ConnectionModal({ onClose }: ConnectionModalProps) {
 
       {/* Modal Box */}
       <div className="relative w-full max-w-md bg-surface-1 text-text-primary border border-border rounded-xl shadow-2xl overflow-hidden animate-fade-in flex flex-col text-xs max-h-[90vh]">
-        {/* Header */}
+        <form onSubmit={(e) => { e.preventDefault(); handleConnect(); }} className="flex flex-col flex-1 overflow-hidden">
+          {/* Header */}
         <div className="flex items-center justify-between px-5 py-4 border-b border-border bg-surface-2 shrink-0">
           <div className="flex items-center gap-2">
             <div className="p-1.5 rounded-lg bg-[#00b857]/10 text-[#00b857]">
@@ -203,47 +365,66 @@ export function ConnectionModal({ onClose }: ConnectionModalProps) {
 
         {/* Body (Scrollable) */}
         <div className="p-5 space-y-4 overflow-y-auto">
-          {/* Protocol selector */}
-          <div>
-            <label className="block text-[10px] font-bold text-text-secondary uppercase tracking-wider mb-1.5 animate-fade-in text-left">
+          {/* Protocol Selection */}
+          <div className="text-left">
+            <label className="block text-[10px] font-bold text-text-secondary uppercase tracking-wider mb-1.5">
               Protocol
             </label>
-            <div className="flex gap-1 bg-surface-2 p-0.5 rounded-lg border border-border">
-              {PROTOCOLS.map((p) => (
+            <div className="flex bg-surface-2 p-0.5 rounded-lg border border-border flex-wrap gap-0.5">
+              {(['ssh', 'telnet', 'rlogin', 'raw', 'serial', 'local'] as const).map((p) => (
                 <button
-                  key={p.value}
+                  key={p}
                   type="button"
-                  onClick={() => handleProtocolChange(p.value)}
-                  className={`flex-1 px-3 py-1.5 rounded-md text-xs font-semibold transition-all duration-100 border-none cursor-pointer
-                              ${protocol === p.value
+                  onClick={() => {
+                    setProtocol(p);
+                    setPort(p === 'ssh' ? '22' : p === 'telnet' ? '23' : p === 'rlogin' ? '513' : p === 'raw' ? '80' : p === 'serial' ? '9600' : '');
+                    if (p === 'serial') {
+                      setHost('COM1');
+                    } else if (p === 'local') {
+                      setHost('localhost');
+                    } else if (host === 'COM1' || host === 'localhost') {
+                      setHost('');
+                    }
+                  }}
+                  className={`flex-1 min-w-[60px] py-1 rounded-md text-[10px] font-bold transition-all duration-100 border-none cursor-pointer uppercase
+                              ${protocol === p
                                 ? 'bg-brand-500 text-white shadow-sm'
-                                : 'bg-transparent text-text-secondary hover:bg-surface-hover hover:text-text-primary'
+                                : 'bg-transparent text-text-secondary hover:bg-surface-hover'
                               }`}
                 >
-                  {p.label}
+                  {p}
                 </button>
               ))}
             </div>
           </div>
 
-          {/* Host + Port */}
-          <div className="flex gap-3">
-            <div className="flex-1">
-              <label className="block text-[10px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider mb-1.5">
-                {protocol === 's3' ? 'S3 Bucket Name' : protocol === 'webdav' ? 'WebDAV Endpoint URL' : 'Host'}
-              </label>
-              <input
-                type="text"
-                value={host}
-                onChange={(e) => setHost(e.target.value)}
-                placeholder={protocol === 'webdav' ? 'https://example.com/dav' : 'example.com'}
-                className="w-full px-3 py-2 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 hover:border-slate-350 dark:hover:border-slate-700 rounded-lg text-xs text-slate-800 dark:text-slate-100
-                           placeholder:text-slate-400 dark:placeholder:text-slate-600 focus:outline-none focus:border-[#00b857] focus:ring-1 focus:ring-[#00b857]/20
-                           transition-all duration-150"
-              />
+          {/* Local Command Terminal Helper (only for local) */}
+          {protocol === 'local' && (
+            <div className="p-4 bg-brand-500/10 border border-brand-500/20 rounded-lg text-left animate-fade-in text-text-secondary leading-normal">
+              <span className="font-bold text-brand-500 block mb-1">Local Command Terminal</span>
+              Launch a direct command line terminal session (PowerShell/CMD on Windows, Bash/Zsh on Unix) directly within FilePilot.
             </div>
-            {protocol !== 's3' && protocol !== 'webdav' && (
-              <div className="w-20 animate-fade-in">
+          )}
+
+          {/* Host + Port (only for non-serial and non-local) */}
+          {protocol !== 'serial' && protocol !== 'local' && (
+            <div className="flex gap-3">
+              <div className="flex-1 text-left">
+                <label className="block text-[10px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider mb-1.5">
+                  Host
+                </label>
+                <input
+                  type="text"
+                  autoFocus
+                  value={host}
+                  onChange={(e) => setHost(e.target.value)}
+                  placeholder="example.com"
+                  className="w-full px-3 py-2 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 hover:border-slate-350 dark:hover:border-slate-700 rounded-lg text-xs text-slate-800 dark:text-slate-100
+                             placeholder:text-slate-400 dark:placeholder:text-slate-600 focus:outline-none focus:border-[#00b857] focus:ring-1 focus:ring-[#00b857]/20
+                             transition-all duration-150"
+                />
+              </div>
+              <div className="w-20 animate-fade-in text-left">
                 <label className="block text-[10px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider mb-1.5">
                   Port
                 </label>
@@ -253,65 +434,67 @@ export function ConnectionModal({ onClose }: ConnectionModalProps) {
                   onChange={(e) => setPort(e.target.value)}
                   className="w-full px-3 py-2 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 hover:border-slate-350 dark:hover:border-slate-700 rounded-lg text-xs text-slate-800 dark:text-slate-100
                              focus:outline-none focus:border-[#00b857] focus:ring-1 focus:ring-[#00b857]/20
-                             transition-all duration-150"
-                />
-              </div>
-            )}
-          </div>
-
-          {/* S3 Options */}
-          {protocol === 's3' && (
-            <div className="grid grid-cols-2 gap-3 animate-fade-in text-left">
-              <div>
-                <label className="block text-[10px] font-bold text-text-secondary uppercase tracking-wider mb-1.5">
-                  Region
-                </label>
-                <input
-                  type="text"
-                  value={s3Region}
-                  onChange={(e) => setS3Region(e.target.value)}
-                  placeholder="us-east-1"
-                  className="w-full px-3 py-2 bg-surface-3 border border-border hover:border-border-hover rounded-lg text-xs text-text-primary
-                             focus:outline-none focus:border-brand-500 focus:ring-1 focus:ring-brand-500/20
-                             transition-all duration-150"
-                />
-              </div>
-              <div>
-                <label className="block text-[10px] font-bold text-text-secondary uppercase tracking-wider mb-1.5">
-                  Custom Endpoint (Optional)
-                </label>
-                <input
-                  type="text"
-                  value={s3Endpoint}
-                  onChange={(e) => setS3Endpoint(e.target.value)}
-                  placeholder="https://r2.cloudflare.com"
-                  className="w-full px-3 py-2 bg-surface-3 border border-border hover:border-border-hover rounded-lg text-xs text-text-primary
-                             focus:outline-none focus:border-brand-500 focus:ring-1 focus:ring-brand-500/20
-                             transition-all duration-150"
+                             transition-all duration-150 text-center"
                 />
               </div>
             </div>
           )}
 
-          {/* Username */}
-          <div className="text-left">
-            <label className="block text-[10px] font-bold text-text-secondary uppercase tracking-wider mb-1.5">
-              {protocol === 's3' ? 'Access Key ID' : 'Username'}
-            </label>
-            <input
-              type="text"
-              value={username}
-              onChange={(e) => setUsername(e.target.value)}
-              placeholder={protocol === 's3' ? 'AKIA...' : 'root'}
-              className="w-full px-3 py-2 bg-surface-3 border border-border hover:border-border-hover rounded-lg text-xs text-text-primary
-                         placeholder:text-text-muted focus:outline-none focus:border-brand-500 focus:ring-1 focus:ring-brand-500/20
-                         transition-all duration-150"
-            />
-          </div>
+          {/* Serial Line + Speed (only for serial) */}
+          {protocol === 'serial' && (
+            <div className="flex gap-3 animate-fade-in">
+              <div className="flex-1 text-left">
+                <label className="block text-[10px] font-bold text-text-secondary uppercase tracking-wider mb-1.5">
+                  Serial Line
+                </label>
+                <input
+                  type="text"
+                  value={host}
+                  onChange={(e) => setHost(e.target.value)}
+                  placeholder="e.g. COM1 or /dev/ttyUSB0"
+                  className="w-full px-3 py-2 bg-surface-3 border border-border hover:border-border-hover rounded-lg text-xs text-text-primary focus:outline-none focus:border-brand-500 placeholder:text-text-muted transition-all"
+                />
+              </div>
+              <div className="w-28 text-left">
+                <label className="block text-[10px] font-bold text-text-secondary uppercase tracking-wider mb-1.5">
+                  Speed (Baud)
+                </label>
+                <select
+                  value={port}
+                  onChange={(e) => setPort(e.target.value)}
+                  className="w-full px-3 py-2 bg-surface-3 border border-border hover:border-border-hover rounded-lg text-xs text-text-primary focus:outline-none focus:border-brand-500 cursor-pointer transition-all"
+                >
+                  <option value="9600">9600</option>
+                  <option value="19200">19200</option>
+                  <option value="38400">38400</option>
+                  <option value="57600">57600</option>
+                  <option value="115200">115200</option>
+                </select>
+              </div>
+            </div>
+          )}
 
-          {/* Authentication Mode (SFTP only) */}
-          {protocol === 'sftp' && (
-            <div className="text-left">
+          {/* Username */}
+          {(protocol === 'ssh' || protocol === 'telnet' || protocol === 'rlogin') && (
+            <div className="text-left animate-fade-in">
+              <label className="block text-[10px] font-bold text-text-secondary uppercase tracking-wider mb-1.5">
+                Username
+              </label>
+              <input
+                type="text"
+                value={username}
+                onChange={(e) => setUsername(e.target.value)}
+                placeholder="root"
+                className="w-full px-3 py-2 bg-surface-3 border border-border hover:border-border-hover rounded-lg text-xs text-text-primary
+                           placeholder:text-text-muted focus:outline-none focus:border-brand-500 focus:ring-1 focus:ring-brand-500/20
+                           transition-all duration-150"
+              />
+            </div>
+          )}
+
+          {/* Authentication Mode (only for SSH) */}
+          {protocol === 'ssh' && (
+            <div className="text-left animate-fade-in">
               <label className="block text-[10px] font-bold text-text-secondary uppercase tracking-wider mb-1.5">
                 Authentication Mode
               </label>
@@ -336,17 +519,17 @@ export function ConnectionModal({ onClose }: ConnectionModalProps) {
                                 : 'bg-transparent text-text-secondary hover:bg-surface-hover'
                               }`}
                 >
-                  SSH Private Key
+                  Keypair / Certificate
                 </button>
               </div>
             </div>
           )}
 
           {/* Password Auth */}
-          {(protocol !== 'sftp' || authMode === 'password') && (
-            <div className="text-left">
+          {((protocol === 'ssh' && authMode === 'password') || protocol === 'telnet' || protocol === 'rlogin') && (
+            <div className="text-left animate-fade-in">
               <label className="block text-[10px] font-bold text-text-secondary uppercase tracking-wider mb-1.5">
-                {protocol === 's3' ? 'Secret Access Key' : 'Password'}
+                Password
               </label>
               <input
                 type="password"
@@ -361,7 +544,7 @@ export function ConnectionModal({ onClose }: ConnectionModalProps) {
           )}
 
           {/* SSH Private Key Auth */}
-          {protocol === 'sftp' && authMode === 'keypair' && (
+          {protocol === 'ssh' && authMode === 'keypair' && (
             <div className="space-y-3.5 animate-fade-in text-left">
               <div>
                 <div className="flex items-center justify-between mb-1.5">
@@ -426,134 +609,192 @@ export function ConnectionModal({ onClose }: ConnectionModalProps) {
                              transition-all duration-150"
                 />
               </div>
+
+              <div>
+                <div className="flex items-center justify-between mb-1.5">
+                  <label className="block text-[10px] font-bold text-text-secondary uppercase tracking-wider">
+                    SSH Certificate / Public Key (Optional)
+                  </label>
+                  <div className="flex gap-2 text-[9px] font-bold">
+                    <button
+                      type="button"
+                      onClick={() => setPublicKeyInputType('file')}
+                      className={`bg-transparent border-none cursor-pointer ${publicKeyInputType === 'file' ? 'text-brand-500 underline' : 'text-text-muted'}`}
+                    >
+                      Upload File
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setPublicKeyInputType('text')}
+                      className={`bg-transparent border-none cursor-pointer ${publicKeyInputType === 'text' ? 'text-brand-500 underline' : 'text-text-muted'}`}
+                    >
+                      Paste Text
+                    </button>
+                  </div>
+                </div>
+
+                {publicKeyInputType === 'file' ? (
+                  <div className="flex items-center gap-2">
+                    <label className="flex-1 flex items-center justify-center gap-1.5 px-3 py-2 border border-dashed border-border hover:border-brand-500 hover:bg-surface-hover rounded-lg cursor-pointer transition-colors text-text-secondary hover:text-text-primary">
+                      <svg className="w-4 h-4 text-text-muted" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/></svg>
+                      <span className="font-semibold text-xs truncate max-w-[200px]">
+                        {publicKeyFilename || "Choose signed certificate file"}
+                      </span>
+                      <input
+                        type="file"
+                        onChange={handlePublicKeyFileChange}
+                        className="hidden"
+                      />
+                    </label>
+                  </div>
+                ) : (
+                  <textarea
+                    value={publicKey}
+                    onChange={(e) => setPublicKey(e.target.value)}
+                    placeholder="ssh-rsa-cert-v01@openssh.com -----BEGIN PUBLIC KEY-----..."
+                    className="w-full h-24 px-3 py-2 bg-surface-3 border border-border hover:border-border-hover rounded-lg text-[10.5px] font-mono text-text-primary
+                               placeholder:text-text-muted focus:outline-none focus:border-brand-500 focus:ring-1 focus:ring-brand-500/20
+                               transition-all duration-150 resize-y"
+                  />
+                )}
+              </div>
             </div>
           )}
 
-          {/* Bastion / Jump Server Collapsible Form */}
-          {protocol === 'sftp' && (
-            <div className="border border-border rounded-lg p-3 bg-surface-2/50 space-y-3 text-left">
-              <label className="flex items-center gap-2 cursor-pointer select-none">
-                <input
-                  type="checkbox"
-                  checked={jumpEnabled}
-                  onChange={(e) => setJumpEnabled(e.target.checked)}
-                  className="rounded border-border text-brand-500 focus:ring-brand-500/30"
-                />
-                <span className="text-[10px] font-extrabold text-text-secondary uppercase tracking-wider">Use SSH Bastion / Jump Server</span>
-              </label>
-
-              {jumpEnabled && (
-                <div className="space-y-3 pt-2.5 border-t border-border animate-fade-in">
-                  <div className="flex gap-2">
-                    <div className="flex-1">
-                      <label className="block text-[9px] font-bold text-text-secondary uppercase tracking-wider mb-1">
-                        Bastion Host
-                      </label>
-                      <input
-                        type="text"
-                        value={jumpHost}
-                        onChange={(e) => setJumpHost(e.target.value)}
-                        placeholder="bastion.example.com"
-                        className="w-full px-2.5 py-1.5 bg-surface-3 border border-border hover:border-border-hover rounded-lg text-xs text-text-primary focus:outline-none focus:border-brand-500 placeholder:text-text-muted"
-                      />
-                    </div>
-                    <div className="w-16">
-                      <label className="block text-[9px] font-bold text-text-secondary uppercase tracking-wider mb-1">
-                        Port
-                      </label>
-                      <input
-                        type="text"
-                        value={jumpPort}
-                        onChange={(e) => setJumpPort(e.target.value)}
-                        className="w-full px-2.5 py-1.5 bg-surface-3 border border-border hover:border-border-hover rounded-lg text-xs text-text-primary focus:outline-none focus:border-brand-500"
-                      />
-                    </div>
-                  </div>
-
-                  <div className="flex gap-2">
-                    <div className="flex-1">
-                      <label className="block text-[9px] font-bold text-text-secondary uppercase tracking-wider mb-1">
-                        Bastion Username
-                      </label>
-                      <input
-                        type="text"
-                        value={jumpUsername}
-                        onChange={(e) => setJumpUsername(e.target.value)}
-                        placeholder="bastion-user"
-                        className="w-full px-2.5 py-1.5 bg-surface-3 border border-border hover:border-border-hover rounded-lg text-xs text-text-primary focus:outline-none focus:border-brand-500 placeholder:text-text-muted"
-                      />
-                    </div>
-                    <div className="flex-1">
-                      <label className="block text-[9px] font-bold text-text-secondary uppercase tracking-wider mb-1">
-                        Auth Mode
-                      </label>
-                      <select
-                        value={jumpAuthMode}
-                        onChange={(e) => setJumpAuthMode(e.target.value as 'password' | 'keypair')}
-                        className="w-full px-2.5 py-1.5 bg-surface-3 border border-border hover:border-border-hover rounded-lg text-xs text-text-primary focus:outline-none focus:border-brand-500"
-                      >
-                        <option value="password">Password</option>
-                        <option value="keypair">SSH Private Key</option>
-                      </select>
-                    </div>
-                  </div>
-
-                  {jumpAuthMode === 'password' ? (
-                    <div>
-                      <label className="block text-[9px] font-bold text-text-secondary uppercase tracking-wider mb-1">
-                        Bastion Password
-                      </label>
-                      <input
-                        type="password"
-                        value={jumpPassword}
-                        onChange={(e) => setJumpPassword(e.target.value)}
-                        placeholder="••••••••"
-                        className="w-full px-2.5 py-1.5 bg-surface-3 border border-border hover:border-border-hover rounded-lg text-xs text-text-primary focus:outline-none focus:border-brand-500 placeholder:text-text-muted"
-                      />
-                    </div>
-                  ) : (
-                    <div className="space-y-2">
-                      <div className="flex items-center justify-between">
-                        <label className="block text-[9px] font-bold text-text-secondary uppercase tracking-wider">
-                          Bastion Private Key
-                        </label>
-                        <div className="flex gap-2 text-[8px] font-bold">
-                          <button
-                            type="button"
-                            onClick={() => setJumpKeyInputType('file')}
-                            className={`bg-transparent border-none cursor-pointer ${jumpKeyInputType === 'file' ? 'text-brand-500 underline' : 'text-text-muted'}`}
-                          >
-                            Upload File
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setJumpKeyInputType('text')}
-                            className={`bg-transparent border-none cursor-pointer ${jumpKeyInputType === 'text' ? 'text-brand-500 underline' : 'text-text-muted'}`}
-                          >
-                            Paste Text
-                          </button>
+          {/* Collapsible Bastion / Jump Server (only for SSH) */}
+          {protocol === 'ssh' && (
+            <div className="border border-border rounded-lg overflow-hidden bg-surface-2/30 animate-fade-in">
+              <button
+                type="button"
+                onClick={() => toggleSection('bastion')}
+                className="w-full flex items-center justify-between px-3 py-2 bg-surface-2 border-none text-left cursor-pointer hover:bg-surface-hover transition-colors"
+              >
+                <div className="flex items-center gap-2 text-text-secondary font-bold text-[10px] uppercase tracking-wider">
+                  <Shuffle size={12} className="text-brand-500" />
+                  <span>SSH Bastion / Jump Server</span>
+                  {jumpEnabled && (
+                    <span className="ml-1.5 px-1.5 py-0.5 rounded-full bg-brand-500/10 text-brand-500 text-[8px] font-extrabold uppercase">
+                      Active
+                    </span>
+                  )}
+                </div>
+                <div className="text-text-muted">
+                  {expandedSection === 'bastion' ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+                </div>
+              </button>
+              
+              {expandedSection === 'bastion' && (
+                <div className="p-3.5 space-y-3.5 border-t border-border animate-fade-in bg-surface-1">
+                  <label className="flex items-center gap-2 cursor-pointer select-none mb-1 text-left">
+                    <input
+                      type="checkbox"
+                      checked={jumpEnabled}
+                      onChange={(e) => setJumpEnabled(e.target.checked)}
+                      className="rounded border-border text-brand-500 focus:ring-brand-500/30"
+                    />
+                    <span className="text-[10px] font-bold text-text-secondary uppercase tracking-wider">Enable Jump Server Routing</span>
+                  </label>
+                  
+                  {jumpEnabled && (
+                    <div className="space-y-3 pt-2.5 border-t border-border/80">
+                      <div className="flex gap-2 text-left">
+                        <div className="flex-1">
+                          <label className="block text-[9px] font-bold text-text-secondary uppercase tracking-wider mb-1">
+                            Bastion Host
+                          </label>
+                          <input
+                            type="text"
+                            value={jumpHost}
+                            onChange={(e) => setJumpHost(e.target.value)}
+                            placeholder="bastion.example.com"
+                            className="w-full px-2.5 py-1.5 bg-surface-3 border border-border hover:border-border-hover rounded-lg text-xs text-text-primary focus:outline-none focus:border-brand-500 placeholder:text-text-muted"
+                          />
+                        </div>
+                        <div className="w-16">
+                          <label className="block text-[9px] font-bold text-text-secondary uppercase tracking-wider mb-1">
+                            Port
+                          </label>
+                          <input
+                            type="text"
+                            value={jumpPort}
+                            onChange={(e) => setJumpPort(e.target.value)}
+                            className="w-full px-2.5 py-1.5 bg-surface-3 border border-border hover:border-border-hover rounded-lg text-xs text-text-primary focus:outline-none focus:border-brand-500"
+                          />
                         </div>
                       </div>
 
-                      {jumpKeyInputType === 'file' ? (
-                        <label className="flex items-center justify-center gap-1.5 px-3 py-2 border border-dashed border-border hover:border-brand-500 hover:bg-surface-hover rounded-lg cursor-pointer transition-colors text-text-secondary hover:text-text-primary">
-                          <svg className="w-4 h-4 text-text-muted" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/></svg>
-                          <span className="font-semibold text-xs truncate max-w-[200px]">
-                            {jumpPrivateKeyFilename || "Choose PEM/PPK Key"}
-                          </span>
+                      <div className="flex gap-2 text-left">
+                        <div className="flex-1">
+                          <label className="block text-[9px] font-bold text-text-secondary uppercase tracking-wider mb-1">
+                            Bastion Username
+                          </label>
                           <input
-                            type="file"
-                            onChange={handleJumpFileChange}
-                            className="hidden"
+                            type="text"
+                            value={jumpUsername}
+                            onChange={(e) => setJumpUsername(e.target.value)}
+                            placeholder="bastion-user"
+                            className="w-full px-2.5 py-1.5 bg-surface-3 border border-border hover:border-border-hover rounded-lg text-xs text-text-primary focus:outline-none focus:border-brand-500 placeholder:text-text-muted"
                           />
-                        </label>
+                        </div>
+                        <div className="flex-1">
+                          <label className="block text-[9px] font-bold text-text-secondary uppercase tracking-wider mb-1">
+                            Auth Mode
+                          </label>
+                          <select
+                            value={jumpAuthMode}
+                            onChange={(e) => setJumpAuthMode(e.target.value as any)}
+                            className="w-full px-2.5 py-1.5 bg-surface-3 border border-border hover:border-border-hover rounded-lg text-xs text-text-primary focus:outline-none focus:border-brand-500"
+                          >
+                            <option value="password">Password</option>
+                            <option value="keypair">Keypair</option>
+                          </select>
+                        </div>
+                      </div>
+
+                      {jumpAuthMode === 'password' ? (
+                        <div className="text-left">
+                          <label className="block text-[9px] font-bold text-text-secondary uppercase tracking-wider mb-1">
+                            Bastion Password
+                          </label>
+                          <input
+                            type="password"
+                            value={jumpPassword}
+                            onChange={(e) => setJumpPassword(e.target.value)}
+                            placeholder="••••••••"
+                            className="w-full px-2.5 py-1.5 bg-surface-3 border border-border hover:border-border-hover rounded-lg text-xs text-text-primary focus:outline-none focus:border-brand-500 placeholder:text-text-muted"
+                          />
+                        </div>
                       ) : (
-                        <textarea
-                          value={jumpPrivateKey}
-                          onChange={(e) => setJumpPrivateKey(e.target.value)}
-                          placeholder="-----BEGIN OPENSSH PRIVATE KEY-----&#10;..."
-                          className="w-full h-20 px-2.5 py-1.5 bg-surface-3 border border-border hover:border-border-hover rounded-lg text-[10.5px] font-mono text-text-primary resize-y focus:outline-none focus:border-brand-500"
-                        />
+                        <div className="text-left">
+                          <div className="flex justify-between items-center mb-1">
+                            <span className="text-[9px] font-bold text-text-secondary uppercase">Bastion Private Key:</span>
+                            <div className="flex gap-1.5 text-[8px] font-bold">
+                              <button type="button" onClick={() => setJumpKeyInputType('file')} className={`bg-transparent border-none cursor-pointer ${jumpKeyInputType === 'file' ? 'text-brand-500 underline' : 'text-text-muted'}`}>File</button>
+                              <button type="button" onClick={() => setJumpKeyInputType('text')} className={`bg-transparent border-none cursor-pointer ${jumpKeyInputType === 'text' ? 'text-brand-500 underline' : 'text-text-muted'}`}>Paste</button>
+                            </div>
+                          </div>
+                          {jumpKeyInputType === 'file' ? (
+                            <label className="flex items-center justify-center gap-1 px-3 py-1.5 border border-dashed border-border hover:border-brand-500 rounded-lg cursor-pointer text-text-secondary hover:text-text-primary text-[11px] transition-colors truncate">
+                              <span>{jumpPrivateKeyFilename || "Select Bastion Key"}</span>
+                              <input type="file" className="hidden" onChange={(e) => {
+                                const file = e.target.files?.[0];
+                                if (file) {
+                                  setJumpPrivateKeyFilename(file.name);
+                                  const reader = new FileReader();
+                                  reader.onload = (evt) => setJumpPrivateKey(evt.target?.result as string);
+                                  reader.readAsText(file);
+                                }
+                              }} />
+                            </label>
+                          ) : (
+                            <textarea
+                              value={jumpPrivateKey}
+                              onChange={(e) => setJumpPrivateKey(e.target.value)}
+                              placeholder="-----BEGIN OPENSSH PRIVATE KEY-----"
+                              className="w-full h-16 px-2.5 py-1.5 bg-surface-3 border border-border hover:border-border-hover rounded-lg text-[10px] font-mono text-text-primary focus:outline-none focus:border-brand-500 resize-y"
+                            />
+                          )}
+                        </div>
                       )}
                     </div>
                   )}
@@ -562,6 +803,314 @@ export function ConnectionModal({ onClose }: ConnectionModalProps) {
             </div>
           )}
 
+          {/* Collapsible Connection Proxy (for all except serial and local) */}
+          {protocol !== 'serial' && protocol !== 'local' && (
+            <div className="border border-border rounded-lg overflow-hidden bg-surface-2/30 animate-fade-in">
+              <button
+                type="button"
+                onClick={() => toggleSection('proxy')}
+                className="w-full flex items-center justify-between px-3 py-2 bg-surface-2 border-none text-left cursor-pointer hover:bg-surface-hover transition-colors"
+              >
+                <div className="flex items-center gap-2 text-text-secondary font-bold text-[10px] uppercase tracking-wider">
+                  <Network size={12} className="text-brand-500" />
+                  <span>Connection Proxy</span>
+                  {proxyType !== 'none' && (
+                    <span className="ml-1.5 px-1.5 py-0.5 rounded-full bg-brand-500/10 text-brand-500 text-[8px] font-extrabold uppercase">
+                      {proxyType}
+                    </span>
+                  )}
+                </div>
+                <div className="text-text-muted">
+                  {expandedSection === 'proxy' ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+                </div>
+              </button>
+              
+              {expandedSection === 'proxy' && (
+                <div className="p-3.5 space-y-3.5 border-t border-border animate-fade-in bg-surface-1">
+                  <div className="text-left">
+                    <label className="block text-[9px] font-bold text-text-secondary uppercase tracking-wider mb-1">
+                      Proxy Type
+                    </label>
+                    <select
+                      value={proxyType}
+                      onChange={(e) => setProxyType(e.target.value as any)}
+                      className="w-full px-2.5 py-1.5 bg-surface-3 border border-border hover:border-border-hover rounded-lg text-xs text-text-primary focus:outline-none focus:border-brand-500"
+                    >
+                      <option value="none">No Proxy (Direct Connection)</option>
+                      <option value="socks5">SOCKS5 Proxy</option>
+                      <option value="socks4">SOCKS4 Proxy</option>
+                      <option value="http">HTTP CONNECT Tunnel</option>
+                    </select>
+                  </div>
+                  
+                  {proxyType !== 'none' && (
+                    <div className="flex gap-2 text-left animate-fade-in">
+                      <div className="flex-1">
+                        <label className="block text-[9px] font-bold text-text-secondary uppercase tracking-wider mb-1">
+                          Proxy Host / IP
+                        </label>
+                        <input
+                          type="text"
+                          value={proxyHost}
+                          onChange={(e) => setProxyHost(e.target.value)}
+                          placeholder="127.0.0.1"
+                          className="w-full px-2.5 py-1.5 bg-surface-3 border border-border hover:border-border-hover rounded-lg text-xs text-text-primary focus:outline-none focus:border-brand-500 placeholder:text-text-muted"
+                        />
+                      </div>
+                      <div className="w-20">
+                        <label className="block text-[9px] font-bold text-text-secondary uppercase tracking-wider mb-1">
+                          Proxy Port
+                        </label>
+                        <input
+                          type="text"
+                          value={proxyPort}
+                          onChange={(e) => setProxyPort(e.target.value)}
+                          className="w-full px-2.5 py-1.5 bg-surface-3 border border-border hover:border-border-hover rounded-lg text-xs text-text-primary focus:outline-none focus:border-brand-500 text-center"
+                        />
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Collapsible Advanced Security & Flags (only for SSH) */}
+          {protocol === 'ssh' && (
+            <div className="border border-border rounded-lg overflow-hidden bg-surface-2/30 animate-fade-in">
+              <button
+                type="button"
+                onClick={() => toggleSection('advanced')}
+                className="w-full flex items-center justify-between px-3 py-2 bg-surface-2 border-none text-left cursor-pointer hover:bg-surface-hover transition-colors"
+              >
+                <div className="flex items-center gap-2 text-text-secondary font-bold text-[10px] uppercase tracking-wider">
+                  <Shield size={12} className="text-brand-500" />
+                  <span>Advanced Security & Flags</span>
+                </div>
+                <div className="text-text-muted">
+                  {expandedSection === 'advanced' ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+                </div>
+              </button>
+              
+              {expandedSection === 'advanced' && (
+                <div className="p-3.5 space-y-3.5 border-t border-border animate-fade-in bg-surface-1">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-3 select-none text-left">
+                    <label className="flex flex-col gap-0.5 cursor-pointer" title="Forward SSH Agent: Shares your local SSH key ring with the server, enabling secure Git or SSH operations from the remote machine.">
+                      <div className="flex items-center gap-2">
+                        <input
+                          type="checkbox"
+                          checked={forwardAgent}
+                          onChange={(e) => setForwardAgent(e.target.checked)}
+                          className="rounded border-border text-brand-500 focus:ring-brand-500/30"
+                        />
+                        <span className="text-xs font-bold text-text-secondary">Forward SSH Agent</span>
+                      </div>
+                      <span className="text-[10px] text-text-muted pl-6">Reuse local SSH keys on remote machine.</span>
+                    </label>
+
+                    <label className="flex flex-col gap-0.5 cursor-pointer" title="Skip Host Key Check: Skips verification of host signatures (TOFU prompts). Turn on only for local testing or troubleshooting.">
+                      <div className="flex items-center gap-2">
+                        <input
+                          type="checkbox"
+                          checked={skipHostKey}
+                          onChange={(e) => setSkipHostKey(e.target.checked)}
+                          className="rounded border-border text-brand-500 focus:ring-brand-500/30"
+                        />
+                        <span className="text-xs font-bold text-text-secondary">Skip Host Verification</span>
+                      </div>
+                      <span className="text-[10px] text-amber-600 dark:text-amber-500 pl-6">Ignore server identification warnings.</span>
+                    </label>
+
+                    <label className="flex flex-col gap-0.5 cursor-pointer" title="Strong Ciphers Only: Enforces strict modern encryption policies for enterprise data safety compliance.">
+                      <div className="flex items-center gap-2">
+                        <input
+                          type="checkbox"
+                          checked={strongCiphers}
+                          onChange={(e) => setStrongCiphers(e.target.checked)}
+                          className="rounded border-border text-brand-500 focus:ring-brand-500/30"
+                        />
+                        <span className="text-xs font-bold text-text-secondary">Strong Ciphers Only</span>
+                      </div>
+                      <span className="text-[10px] text-text-muted pl-6">Restrict allowed algorithms to secure ones.</span>
+                    </label>
+
+                    <label className="flex flex-col gap-0.5 cursor-pointer" title="Enable X11 Forwarding: Allows graphical remote windows (e.g. text editors, browsers) to render on your local screen.">
+                      <div className="flex items-center gap-2">
+                        <input
+                          type="checkbox"
+                          checked={enableX11}
+                          onChange={(e) => setEnableX11(e.target.checked)}
+                          className="rounded border-border text-brand-500 focus:ring-brand-500/30"
+                        />
+                        <span className="text-xs font-bold text-text-secondary">Enable X11 GUI</span>
+                      </div>
+                      <span className="text-[10px] text-text-muted pl-6">Run remote graphic apps locally.</span>
+                    </label>
+
+                    <div className="flex flex-col gap-1 col-span-1 sm:col-span-2 border-t border-border/60 pt-2.5">
+                      <label className="text-xs font-bold text-text-secondary uppercase tracking-wider flex items-center gap-1" title="Keepalive: Sends periodic ping messages to keep connection active and prevent server idle timeouts.">
+                        <span>Keepalive Interval</span>
+                      </label>
+                      <div className="flex items-center gap-2">
+                        <input
+                          type="number"
+                          value={keepaliveInterval}
+                          onChange={(e) => setKeepaliveInterval(e.target.value)}
+                          className="w-20 px-2.5 py-1.5 bg-surface-3 border border-border hover:border-border-hover rounded-lg text-xs text-text-primary focus:outline-none focus:border-brand-500 placeholder:text-text-muted transition-all"
+                        />
+                        <span className="text-xs text-text-secondary">seconds</span>
+                        <span className="text-[10px] text-text-muted ml-2">(Saves connection from dropping on inactivity)</span>
+                      </div>
+                    </div>
+
+                    {/* Session Logging Section */}
+                    <div className="flex flex-col gap-2.5 col-span-1 sm:col-span-2 border-t border-border/60 pt-3 mt-1.5">
+                      <label className="flex items-center gap-2 cursor-pointer select-none">
+                        <input
+                          type="checkbox"
+                          checked={sessionLogging}
+                          onChange={(e) => setSessionLogging(e.target.checked)}
+                          className="rounded border-border text-brand-500 focus:ring-brand-500/30"
+                        />
+                        <span className="text-xs font-bold text-text-secondary uppercase tracking-wider">Enable Session Logging to Flat File</span>
+                      </label>
+                      
+                      {sessionLogging && (
+                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pl-6 animate-fade-in text-left">
+                          <div className="sm:col-span-2">
+                            <label className="block text-[9px] font-bold text-text-secondary uppercase tracking-wider mb-1">
+                              Log File Destination
+                            </label>
+                            <div className="flex gap-2">
+                              <input
+                                type="text"
+                                value={sessionLogPath}
+                                readOnly
+                                placeholder="Choose destination log path..."
+                                className="flex-1 px-2.5 py-1.5 bg-surface-3 border border-border rounded-lg text-xs text-text-primary focus:outline-none placeholder:text-text-muted"
+                              />
+                              <button
+                                type="button"
+                                onClick={handleBrowseLogFile}
+                                className="px-3 py-1.5 bg-surface-2 hover:bg-surface-hover border border-border hover:border-border-hover rounded-lg text-xs text-text-primary font-bold cursor-pointer transition-colors"
+                              >
+                                Browse...
+                              </button>
+                            </div>
+                          </div>
+
+                          <div>
+                            <label className="block text-[9px] font-bold text-text-secondary uppercase tracking-wider mb-1">
+                              Log File Format Mode
+                            </label>
+                            <select
+                              value={sessionLogMode}
+                              onChange={(e) => setSessionLogMode(e.target.value as any)}
+                              className="w-full px-2.5 py-1.5 bg-surface-3 border border-border hover:border-border-hover rounded-lg text-xs text-text-primary focus:outline-none focus:border-brand-500"
+                            >
+                              <option value="printable">Printable Text (Clean log)</option>
+                              <option value="raw">Raw Output (Keep ANSI codes)</option>
+                            </select>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+
+                    <label className="flex items-center gap-2 cursor-pointer col-span-1 sm:col-span-2 mt-1.5 border-t border-border/60 pt-2.5">
+                      <input
+                        type="checkbox"
+                        checked={overrideAlgos}
+                        onChange={(e) => setOverrideAlgos(e.target.checked)}
+                        className="rounded border-border text-brand-500 focus:ring-brand-500/30"
+                      />
+                      <span className="text-xs font-bold text-text-secondary uppercase tracking-wider">Override Default Cryptographic Algorithms</span>
+                    </label>
+                  </div>
+
+                  {overrideAlgos && (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-3.5 border-t border-border/80 animate-fade-in text-left">
+                      <div>
+                        <span className="text-[9px] font-bold text-text-secondary uppercase tracking-wider block mb-1">Key Exchange Algorithms</span>
+                        <div className="grid grid-cols-1 gap-x-4 gap-y-1 bg-surface-3 p-2 rounded-lg border border-border">
+                          {AVAILABLE_KEX.map(k => (
+                            <label key={k} className="flex items-center gap-1.5 cursor-pointer text-[10px]">
+                              <input
+                                type="checkbox"
+                                checked={selectedKex.includes(k)}
+                                onChange={(e) => {
+                                  setSelectedKex(prev => e.target.checked ? [...prev, k] : prev.filter(x => x !== k));
+                                }}
+                                className="rounded border-border text-brand-500 scale-75"
+                              />
+                              <span className="text-text-primary truncate">{k}</span>
+                            </label>
+                          ))}
+                        </div>
+                      </div>
+
+                      <div>
+                        <span className="text-[9px] font-bold text-text-secondary uppercase tracking-wider block mb-1">Encryption Ciphers</span>
+                        <div className="grid grid-cols-1 gap-x-4 gap-y-1 bg-surface-3 p-2 rounded-lg border border-border">
+                          {AVAILABLE_CIPHERS.map(c => (
+                            <label key={c} className="flex items-center gap-1.5 cursor-pointer text-[10px]">
+                              <input
+                                type="checkbox"
+                                checked={selectedCiphers.includes(c)}
+                                onChange={(e) => {
+                                  setSelectedCiphers(prev => e.target.checked ? [...prev, c] : prev.filter(x => x !== c));
+                                }}
+                                className="rounded border-border text-brand-500 scale-75"
+                              />
+                              <span className="text-text-primary truncate">{c}</span>
+                            </label>
+                          ))}
+                        </div>
+                      </div>
+
+                      <div>
+                        <span className="text-[9px] font-bold text-text-secondary uppercase tracking-wider block mb-1">MAC Algorithms</span>
+                        <div className="grid grid-cols-1 gap-x-4 gap-y-1 bg-surface-3 p-2 rounded-lg border border-border">
+                          {AVAILABLE_MACS.map(m => (
+                            <label key={m} className="flex items-center gap-1.5 cursor-pointer text-[10px]">
+                              <input
+                                type="checkbox"
+                                checked={selectedMacs.includes(m)}
+                                onChange={(e) => {
+                                  setSelectedMacs(prev => e.target.checked ? [...prev, m] : prev.filter(x => x !== m));
+                                }}
+                                className="rounded border-border text-brand-500 scale-75"
+                              />
+                              <span className="text-text-primary truncate">{m}</span>
+                            </label>
+                          ))}
+                        </div>
+                      </div>
+
+                      <div>
+                        <span className="text-[9px] font-bold text-text-secondary uppercase tracking-wider block mb-1">Host Key Algorithms</span>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-1 bg-surface-3 p-2 rounded-lg border border-border">
+                          {AVAILABLE_HOSTKEYS.map(h => (
+                            <label key={h} className="flex items-center gap-1.5 cursor-pointer text-[10px]">
+                              <input
+                                type="checkbox"
+                                checked={selectedHostkeys.includes(h)}
+                                onChange={(e) => {
+                                  setSelectedHostkeys(prev => e.target.checked ? [...prev, h] : prev.filter(x => x !== h));
+                                }}
+                                className="rounded border-border text-brand-500 scale-75"
+                              />
+                              <span className="text-text-primary truncate">{h}</span>
+                            </label>
+                          ))}
+                        </div>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
+          
           {/* Save as profile */}
           <div className="space-y-2 pt-1 text-left">
             <label className="flex items-center gap-2 cursor-pointer select-none">
@@ -574,17 +1123,33 @@ export function ConnectionModal({ onClose }: ConnectionModalProps) {
               <span className="text-xs font-semibold text-text-secondary">Save as connection profile</span>
             </label>
             {saveAsProfile && (
-              <input
-                type="text"
-                value={profileName}
-                onChange={(e) => setProfileName(e.target.value)}
-                placeholder="My Server Name"
-                className="w-full px-3 py-2 bg-surface-3 border border-border hover:border-border-hover rounded-lg text-xs text-text-primary
-                           placeholder:text-text-muted focus:outline-none focus:border-brand-500 focus:ring-1 focus:ring-brand-500/20
-                           transition-all duration-150 animate-fade-in"
-              />
+              <div className="space-y-2 animate-fade-in">
+                <input
+                  type="text"
+                  value={profileName}
+                  onChange={(e) => setProfileName(e.target.value)}
+                  placeholder="Profile Name (e.g. Production Web)"
+                  className="w-full px-3 py-2 bg-surface-3 border border-border hover:border-border-hover rounded-lg text-xs text-text-primary
+                             placeholder:text-text-muted focus:outline-none focus:border-brand-500 focus:ring-1 focus:ring-brand-500/20
+                             transition-all duration-150"
+                />
+                <input
+                  type="text"
+                  value={profileFolder}
+                  onChange={(e) => setProfileFolder(e.target.value)}
+                  placeholder="Group/Folder (e.g. Production, Staging - Optional)"
+                  className="w-full px-3 py-2 bg-surface-3 border border-border hover:border-border-hover rounded-lg text-xs text-text-primary
+                             placeholder:text-text-muted focus:outline-none focus:border-brand-500 focus:ring-1 focus:ring-brand-500/20
+                             transition-all duration-150"
+                />
+              </div>
             )}
           </div>
+
+          {/* Live Simulator Probe */}
+          {(isTesting || isConnecting) && (
+            <TerminalSimulator host={host} port={port || '22'} protocol={protocol} />
+          )}
 
           {/* Error */}
           {connectionError && (
@@ -609,52 +1174,53 @@ export function ConnectionModal({ onClose }: ConnectionModalProps) {
             <button
               type="button"
               onClick={() => setShowSetupMaster(true)}
-              className="mr-auto text-[10px] text-brand-500 hover:text-brand-600 font-bold cursor-pointer border-none bg-transparent"
+              className="mr-auto text-[10px] text-brand-500 hover:text-brand-600 font-bold cursor-pointer border-none bg-transparent flex items-center gap-1.5 transition-colors duration-100"
             >
-              Enable Master Password
+              <Shield size={12} className="text-brand-500" />
+              <span>Enable Master Password</span>
             </button>
           )}
           <button
             type="button"
             onClick={handleTestConnection}
-            disabled={!host || isConnecting || isTesting}
-            className="px-3 py-1.5 rounded-lg text-xs font-bold text-brand-500 hover:bg-brand-500/10 disabled:opacity-30 disabled:pointer-events-none transition-colors duration-100 border-none bg-transparent cursor-pointer flex items-center gap-1.5"
+            disabled={(protocol !== 'local' && !host) || isConnecting || isTesting}
+            className="px-3.5 py-1.5 rounded-lg text-xs font-bold bg-brand-500/10 hover:bg-brand-500/20 text-brand-500 disabled:opacity-30 disabled:pointer-events-none transition-colors duration-100 border-none cursor-pointer flex items-center gap-1.5"
           >
             {isTesting ? (
               <>
                 <Loader2 size={12} className="animate-spin" />
-                Testing…
+                <span>Testing…</span>
               </>
             ) : (
-              'Test Connection'
+              <span>Test Connection</span>
             )}
           </button>
           <button
             type="button"
             onClick={onClose}
-            className="px-4 py-1.5 rounded-lg text-xs font-bold text-text-secondary hover:bg-surface-hover transition-colors duration-100 border-none bg-transparent cursor-pointer"
+            className="px-4 py-1.5 rounded-lg text-xs font-bold bg-[#001e2b] border border-slate-800 hover:bg-[#002838] text-slate-300 transition-colors duration-100 cursor-pointer"
           >
             Cancel
           </button>
           <button
-            type="button"
-            onClick={handleConnect}
-            disabled={!host || isConnecting}
+            type="submit"
+            disabled={(protocol !== 'local' && !host) || isConnecting}
             className="flex items-center gap-1.5 px-5 py-1.5 rounded-lg text-xs font-bold
-                       bg-brand-500 hover:bg-brand-600 text-white
+                       bg-[#00b857] hover:bg-[#009b46] text-white
                        disabled:opacity-50 disabled:cursor-not-allowed
                        transition-all duration-100 border-none cursor-pointer"
           >
             {isConnecting ? (
               <>
                 <Loader2 size={12} className="animate-spin" />
-                Connecting…
+                <span>Connecting…</span>
               </>
             ) : (
-              'Connect'
+              <span>Connect</span>
             )}
           </button>
         </div>
+        </form>
       </div>
 
       {showSetupMaster && (

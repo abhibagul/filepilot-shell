@@ -28,12 +28,36 @@ pub struct SshSessionState {
 
 pub struct SshPtySession {
     #[allow(dead_code)]
-    pub session: ssh2::Session,
+    pub session: Option<ssh2::Session>,
     #[allow(dead_code)]
-    pub tcp: std::net::TcpStream,
-    pub channel: ssh2::Channel,
+    pub tcp: Option<std::net::TcpStream>,
+    pub channel: Option<ssh2::Channel>,
+    pub serial: Option<Box<dyn serialport::SerialPort>>,
     pub input_tx: tokio::sync::mpsc::Sender<Vec<u8>>,
     pub cancel_tx: Option<tokio::sync::mpsc::Sender<()>>,
+    // Collaboration fields
+    pub is_collab_guest: bool,
+    pub guests: Option<std::sync::Arc<tokio::sync::Mutex<Vec<tokio::net::tcp::OwnedWriteHalf>>>>,
+    pub guest_socket: Option<std::sync::Arc<tokio::sync::Mutex<tokio::net::tcp::OwnedWriteHalf>>>,
+    pub parent_tab_id: Option<String>,
+    pub stdout_cache: std::sync::Arc<tokio::sync::Mutex<Vec<u8>>>,
+}
+
+#[allow(dead_code)]
+pub struct CollabHost {
+    pub host_tab_id: String,
+    pub port: u16,
+    pub password: Option<String>,
+    pub guests: std::sync::Arc<tokio::sync::Mutex<Vec<tokio::net::tcp::OwnedWriteHalf>>>,
+    pub stdout_cache: std::sync::Arc<tokio::sync::Mutex<Vec<u8>>>,
+}
+
+pub struct LocalPtySession {
+    pub child: tokio::process::Child,
+    pub input_tx: tokio::sync::mpsc::Sender<Vec<u8>>,
+    pub cancel_tx: Option<tokio::sync::mpsc::Sender<()>>,
+    pub parent_tab_id: Option<String>,
+    pub stdout_cache: std::sync::Arc<tokio::sync::Mutex<Vec<u8>>>,
 }
 
 /// Application state shared across all Tauri commands.
@@ -53,8 +77,12 @@ pub struct AppState {
     pub ssh_sessions: Arc<RwLock<HashMap<String, Arc<tokio::sync::Mutex<SshSessionState>>>>>,
     /// Active SSH PTY terminal sessions, keyed by tab ID (UUID).
     pub ssh_pty_sessions: Arc<RwLock<HashMap<String, Arc<tokio::sync::Mutex<SshPtySession>>>>>,
+    /// Active local PTY terminal sessions, keyed by tab ID (UUID).
+    pub local_pty_sessions: Arc<RwLock<HashMap<String, Arc<tokio::sync::Mutex<LocalPtySession>>>>>,
     /// Pending requests sent to frontend plugins, mapped by request UUID.
     pub plugin_requests: Arc<tokio::sync::Mutex<HashMap<String, tokio::sync::oneshot::Sender<Result<serde_json::Value, String>>>>>,
+    /// Active collaboration hosts, mapped by host tab ID.
+    pub collab_hosts: Arc<RwLock<HashMap<String, Arc<CollabHost>>>>,
 }
 
 impl AppState {
@@ -67,7 +95,9 @@ impl AppState {
             master_password: Arc::new(RwLock::new(None)),
             ssh_sessions: Arc::new(RwLock::new(HashMap::new())),
             ssh_pty_sessions: Arc::new(RwLock::new(HashMap::new())),
+            local_pty_sessions: Arc::new(RwLock::new(HashMap::new())),
             plugin_requests: Arc::new(tokio::sync::Mutex::new(HashMap::new())),
+            collab_hosts: Arc::new(RwLock::new(HashMap::new())),
         }
     }
 

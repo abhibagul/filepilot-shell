@@ -41,7 +41,11 @@ export const useConnectionStore = create<ConnectionState>((set, get) => ({
         ...request,
         profile_id: profileId,
       });
-      set({ activeConnection: info, activeProfileId: profileId || null, lastConnectRequest: request, isConnecting: false });
+      const requestWithId = {
+        ...request,
+        requestId: crypto.randomUUID(),
+      };
+      set({ activeConnection: info, activeProfileId: profileId || null, lastConnectRequest: requestWithId, isConnecting: false });
 
       // Trigger macro automation events
       setTimeout(() => {

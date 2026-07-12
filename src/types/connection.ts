@@ -30,4 +30,5 @@ export interface ConnectRequest {
   password?: string;
   options?: Record<string, string>;
   profile_id?: string;
+  requestId?: string;
 }

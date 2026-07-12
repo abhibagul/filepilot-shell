@@ -1,8 +1,5 @@
 import { useState, useEffect } from 'react';
 import { Sidebar } from './Sidebar';
-import { Toolbar } from './Toolbar';
-import { TabBar } from './TabBar';
-import { QuickConnectBar } from './QuickConnectBar';
 import { StatusBar } from './StatusBar';
 import { ConnectionModal } from '../connection/ConnectionModal';
 import { OnboardingModal } from './OnboardingModal';
@@ -11,7 +8,6 @@ import { MasterPasswordModal } from '../connection/MasterPasswordModal';
 import { useSecurityStore } from '../../stores/securityStore';
 import { SettingsModal } from './SettingsModal';
 import { ShortcutsModal } from './ShortcutsModal';
-import { SearchModal } from '../file-browser/SearchModal';
 import { useFileSystemStore } from '../../stores/fileSystemStore';
 import { useConnectionStore } from '../../stores/connectionStore';
 import { toggleDevtools } from '../../lib/tauri-api';
@@ -19,13 +15,10 @@ import { CommandPalette } from './CommandPalette';
 import { useAlertStore } from '../../stores/alertStore';
 import { AlertContainer } from './AlertContainer';
 import { MigrationWizardModal } from './MigrationWizardModal';
-import { MacroEditorTabPane } from './MacroEditorTabPane';
-import { MacroDocsTabPane } from './MacroDocsTabPane';
-import { PluginPanelTabPane } from './PluginPanelTabPane';
-import { PluginDocsTabPane } from './PluginDocsTabPane';
-import { SshMacroEditorTabPane } from './SshMacroEditorTabPane';
+
 
 import { useThemeStore } from '../../stores/themeStore';
+import { useTerminalSettingsStore } from '../../stores/terminalSettingsStore';
 
 // Global window alert redirector to premium custom alert modal dialogs
 if (typeof window !== 'undefined') {
@@ -67,13 +60,9 @@ export function AppShell() {
 
   // File system store bindings for keybindings
   const activePane = useFileSystemStore((s) => s.activePane);
-  const activeTab = useFileSystemStore((s) => s.tabs.find(t => t.id === s.activeTabId));
   const refreshLocal = useFileSystemStore((s) => s.refreshLocal);
   const refreshRemote = useFileSystemStore((s) => s.refreshRemote);
   const activeConnection = useConnectionStore((s) => s.activeConnection);
-  
-  const searchOpen = useFileSystemStore((s) => s.searchOpen);
-  const setSearchOpen = useFileSystemStore((s) => s.setSearchOpen);
 
   const showLocalPreview = useFileSystemStore((s) => s.showLocalPreview);
   const showRemotePreview = useFileSystemStore((s) => s.showRemotePreview);
@@ -83,9 +72,12 @@ export function AppShell() {
   const setCommandPaletteOpen = useFileSystemStore((s) => s.setCommandPaletteOpen);
   const setFilePaletteOpen = useFileSystemStore((s) => s.setFilePaletteOpen);
 
+  const loadTerminalSettings = useTerminalSettingsStore((s) => s.loadSettings);
+
   useEffect(() => {
     checkStatus();
-  }, [checkStatus]);
+    loadTerminalSettings();
+  }, [checkStatus, loadTerminalSettings]);
 
   // Auto-route to a file-browser tab when a remote connection succeeds
   useEffect(() => {
@@ -151,28 +143,15 @@ export function AppShell() {
       }
 
 
-      if ((isCtrl && e.shiftKey && e.key.toLowerCase() === 'p') || (isCtrl && e.key.toLowerCase() === 'k')) {
+      if (isCtrl && e.key.toLowerCase() === 'k') {
         e.preventDefault();
         setCommandPaletteOpen(true);
-      } else if (isCtrl && !e.shiftKey && e.key.toLowerCase() === 'p') {
-        e.preventDefault();
-        setFilePaletteOpen(true);
-      } else if (isCtrl && e.altKey && e.key.toLowerCase() === 'p') {
-        e.preventDefault();
-        if (activePane === 'local') {
-          setShowLocalPreview(!showLocalPreview);
-        } else {
-          setShowRemotePreview(!showRemotePreview);
-        }
       } else if (isCtrl && e.key.toLowerCase() === 'n') {
         e.preventDefault();
         setShowConnectionModal(true);
       } else if (isCtrl && e.key.toLowerCase() === 's') {
         e.preventDefault();
         setShowSettingsModal(true);
-      } else if (isCtrl && e.key.toLowerCase() === 'f') {
-        e.preventDefault();
-        setSearchOpen(true);
       } else if (isCtrl && e.key.toLowerCase() === 'r') {
         e.preventDefault();
         if (activePane === 'local') {
@@ -191,7 +170,7 @@ export function AppShell() {
         setShowConnectionModal(false);
         setShowSettingsModal(false);
         setShowShortcutsModal(false);
-        setSearchOpen(false);
+        setShowMigrationModal(false);
       }
     };
 
@@ -202,7 +181,6 @@ export function AppShell() {
     activeConnection,
     showLocalPreview,
     showRemotePreview,
-    setSearchOpen,
     setShowLocalPreview,
     setShowRemotePreview,
     refreshLocal,
@@ -217,36 +195,14 @@ export function AppShell() {
         onConnect={() => setShowConnectionModal(true)}
         onSettings={() => setShowSettingsModal(true)}
         onShortcuts={() => setShowShortcutsModal(true)}
-        onMigrate={() => setShowMigrationModal(true)}
       />
 
       {/* Main content area */}
       <div className="flex flex-col flex-1 min-w-0 bg-[#001e2b]">
-        <Toolbar />
-        <QuickConnectBar />
 
-        {/* TabBar and Workspace Wrapper (Edge-to-Edge) */}
+        {/* Workspace Wrapper (Edge-to-Edge) */}
         <div className="flex-1 flex flex-col min-h-0 bg-surface-0 overflow-hidden">
-          {/* TabBar: sits directly at the top inside the sheet */}
-          <TabBar />
-          {(() => {
-            if (activeTab?.type === 'macro-editor') {
-              return <MacroEditorTabPane key={activeTab.id} tab={activeTab} />;
-            }
-            if (activeTab?.type === 'macro-docs') {
-              return <MacroDocsTabPane key={activeTab.id} />;
-            }
-            if (activeTab?.type === 'plugin-panel') {
-              return <PluginPanelTabPane key={activeTab.id} tab={activeTab} />;
-            }
-            if (activeTab?.type === 'plugin-docs') {
-              return <PluginDocsTabPane key={activeTab.id} />;
-            }
-            if (activeTab?.type === 'ssh-macro-editor') {
-              return <SshMacroEditorTabPane key={activeTab.id} tab={activeTab} />;
-            }
-            return <SshTerminalPanel />;
-          })()}
+          <SshTerminalPanel />
         </div>
 
         {/* Status bar */}
@@ -280,10 +236,6 @@ export function AppShell() {
         <ShortcutsModal onClose={() => setShowShortcutsModal(false)} />
       )}
 
-      {/* Search Modal */}
-      {searchOpen && (
-        <SearchModal isOpen={searchOpen} onClose={() => setSearchOpen(false)} />
-      )}
 
       {/* Command Palette Overlay */}
       <CommandPalette />

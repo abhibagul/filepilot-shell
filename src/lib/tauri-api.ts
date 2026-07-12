@@ -332,3 +332,7 @@ export async function getGitStatus(path: string): Promise<Record<string, 'modifi
 export async function backupRevertFile(connectionId: string, path: string): Promise<string> {
   return invoke('backup_revert_file', { connectionId, path });
 }
+
+export async function selectLogFile(): Promise<string | null> {
+  return invoke('select_log_file');
+}
