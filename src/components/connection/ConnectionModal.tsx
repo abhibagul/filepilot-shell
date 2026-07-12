@@ -277,14 +277,18 @@ const FieldHelp = ({ fieldKey, onShowExplanation }: { fieldKey: string, onShowEx
         className="p-0.5 rounded hover:bg-surface-hover text-text-muted hover:text-text-primary transition-all border-none bg-transparent cursor-pointer inline-flex items-center justify-center"
         title="Click to read detailed explanation"
       >
-        <HelpCircle size={11} />
+        <HelpCircle size={11} className="transition-transform group-hover:scale-110 duration-150" />
       </button>
       
       {/* Layman tooltip */}
-      <span className="absolute bottom-full left-1/2 -translate-x-1/2 mb-1.5 hidden group-hover:block w-48 p-2 bg-[#001721] text-text-primary text-[10px] rounded-lg border border-slate-800 shadow-xl z-20 pointer-events-none select-none text-center">
-        {explanation.tooltip}
-        <span className="block mt-1 text-[8.5px] text-brand-500 font-extrabold uppercase">Click for details</span>
-        <span className="absolute top-full left-1/2 -translate-x-1/2 -mt-1 border-4 border-transparent border-t-[#001721]" />
+      <span className="absolute bottom-full left-1/2 -translate-x-1/2 mb-2 w-56 p-2.5 bg-[#00121a]/95 backdrop-blur-md text-text-primary text-[10px] rounded-lg border border-[#00b857]/30 shadow-[0_4px_20px_rgba(0,184,87,0.15)] z-20 pointer-events-none select-none text-center opacity-0 scale-95 translate-y-1 group-hover:opacity-100 group-hover:scale-100 group-hover:translate-y-0 transition-all duration-200 ease-out">
+        <p className="font-semibold leading-relaxed text-slate-200">
+          {explanation.tooltip}
+        </p>
+        <span className="mt-1.5 px-1.5 py-0.5 rounded bg-[#00b857]/15 text-[#00b857] text-[8px] font-extrabold uppercase tracking-widest inline-block border border-[#00b857]/20">
+          Click for details
+        </span>
+        <span className="absolute top-full left-1/2 -translate-x-1/2 -mt-[1px] border-4 border-transparent border-t-[#00121a]" />
       </span>
     </span>
   );

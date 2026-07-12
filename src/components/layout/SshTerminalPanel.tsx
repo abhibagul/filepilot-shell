@@ -47,6 +47,7 @@ import {
     Brain,
     Copy,
     Check,
+    Loader2,
 } from 'lucide-react';
 import { semanticSearchCommands } from '../../lib/local-vector-search';
 
@@ -1964,15 +1965,25 @@ className = "px-2 py-0.5 rounded bg-[#00b857] hover:bg-[#00a34c] text-white bord
 
 const AiThinkingSimulator = ({ prompt }: { prompt: string }) => {
     const [lines, setLines] = useState<string[]>([]);
+    const [dots, setDots] = useState('');
+
+    useEffect(() => {
+        const interval = setInterval(() => {
+            setDots(prev => prev.length >= 3 ? '' : prev + '.');
+        }, 300);
+        return () => clearInterval(interval);
+    }, []);
 
     useEffect(() => {
         const provider = localStorage.getItem('filepilot_ai_provider') || 'inbuilt';
-        const cleanPrompt = prompt ? (prompt.length > 30 ? prompt.slice(0, 27) + '...' : prompt) : '';
+        const cleanPrompt = prompt ? (prompt.length > 25 ? prompt.slice(0, 22) + '...' : prompt) : '';
         const fullLines = [
             `$ copilot --prompt "${cleanPrompt}" --engine ${provider}`,
-            `> context tokens resolved. invoking LLM...`,
-            `> awaiting stream response payload...`,
-            `> structuring bash/powershell commands...`,
+            `⚙️ Resolving terminal session context... [OK]`,
+            `🧠 Aggregating command history buffer... [OK]`,
+            `⚡ Contacting AI provider API endpoints... [AWAITING]`,
+            `📝 Parsing command tokens & safety gates... [PROCESSING]`,
+            `🛡️ Verifying platform syntax compliance... [PENDING]`,
         ];
 
         let currentLine = 0;
@@ -1985,7 +1996,9 @@ const AiThinkingSimulator = ({ prompt }: { prompt: string }) => {
                     return val ? [...prev, val] : prev;
                 });
                 currentLine++;
-                timeoutId = setTimeout(addLine, 450);
+                // Add staggered delays for hacker look
+                const delay = currentLine === 1 ? 250 : currentLine === 2 ? 500 : currentLine === 3 ? 800 : 400;
+                timeoutId = setTimeout(addLine, delay);
             }
         };
 
@@ -1999,30 +2012,36 @@ const AiThinkingSimulator = ({ prompt }: { prompt: string }) => {
     }, [prompt]);
 
     return (
-        <div className= "p-2.5 rounded bg-[#000508]/60 border border-[#00b857]/15 text-left font-mono text-[9px] text-[#00b857] select-none leading-relaxed animate-pulse" >
-        <div className="flex items-center gap-1 text-slate-500 mb-1" >
-            <span className="h-1.5 w-1.5 rounded-full bg-[#00b857] animate-ping" />
-                <span>AI Copilot is thinking...</span>
-                    </div>
-                    < div className = "space-y-0.5" >
-                    {
-                        lines.map((line, idx) => {
-                            if (!line) return null;
-                            return (
-                                <p key= { idx } className = { line.startsWith('$') ? 'text-slate-400 font-bold' : 'text-[#00b857]/90' } >
-                                    { line }
-                                    </p>
-          );
-                    })
-}
-{
-    lines.length < 4 && (
-        <span className="inline-block w-1.5 h-3 bg-[#00b857] animate-pulse ml-0.5" />
-        )
-}
-</div>
-    </div>
-  );
+        <div className="p-3.5 rounded-lg bg-[#000508]/85 border border-[#00b857]/30 text-left font-mono text-[9.5px] text-[#00b857] select-none leading-relaxed shadow-[0_0_15px_rgba(0,184,87,0.1)] transition-all">
+            <div className="flex items-center justify-between border-b border-[#00b857]/20 pb-2 mb-2">
+                <div className="flex items-center gap-2 text-slate-300 font-sans font-bold">
+                    <Loader2 size={12} className="animate-spin text-[#00b857]" />
+                    <span>AI Copilot Active{dots}</span>
+                </div>
+                <span className="text-[7.5px] bg-[#00b857]/10 text-[#00b857] px-1.5 py-0.5 rounded font-extrabold uppercase animate-pulse">
+                    Analyzing
+                </span>
+            </div>
+            
+            <div className="space-y-1">
+                {lines.map((line, idx) => {
+                    if (!line) return null;
+                    const isCommand = line.startsWith('$');
+                    return (
+                        <p key={idx} className={isCommand ? 'text-slate-400 font-bold' : 'text-[#00b857]/90'}>
+                            {line}
+                        </p>
+                    );
+                })}
+                <span className="inline-block w-1.5 h-3 bg-[#00b857] animate-pulse ml-0.5" />
+            </div>
+
+            {/* Glowing progress line */}
+            <div className="w-full bg-[#00b857]/10 h-[2px] rounded-full mt-3 overflow-hidden relative">
+                <div className="bg-gradient-to-r from-[#00b857]/10 via-[#00b857] to-[#00b857]/10 h-full rounded-full w-1/3 animate-loading-bar absolute left-0 top-0" />
+            </div>
+        </div>
+    );
 };
 
 
@@ -2210,6 +2229,12 @@ className = "px-1.5 py-0.5 rounded bg-[#00b857] hover:bg-[#00a34c] text-white bo
     { loading? '...': 'Ask' }
     </button>
     </div>
+
+{
+    loading && (
+        <AiThinkingSimulator prompt={ promptText } />
+      )
+}
 
 {
     rawSuggestedCmd && (
@@ -8581,7 +8606,7 @@ className = {`w-full h-full p-2 bg-[#050b14] ${commentsMode ? 'cursor-crosshair'
         <div 
                         onClick={ (e) => e.stopPropagation() }
     onMouseDown = {(e) => e.stopPropagation()}
-className = "absolute top-2 right-2 w-64 bg-[#001721]/95 backdrop-blur border border-[#113243] rounded-lg shadow-2xl p-3 z-30 flex flex-col gap-2 font-sans text-xs"
+className = "absolute top-2 right-2 w-[350px] bg-[#001721]/95 backdrop-blur border border-[#113243] rounded-lg shadow-2xl p-3 z-30 flex flex-col gap-2 font-sans text-xs"
     >
     <div className="flex items-center justify-between border-b border-[#113243] pb-1.5 select-none" >
         <span className="font-extrabold text-[#00b857] uppercase text-[9px] tracking-wide flex items-center gap-1" >
@@ -8679,7 +8704,7 @@ title = "Ask AI Copilot at cursor"
 {/* Float Popover Input Card */ }
 {
     showCursorAiPopover[paneId] && (
-        <div className="ml-3 w-64 bg-[#01080c]/98 backdrop-blur-md border border-[#00b857]/20 rounded-xl shadow-[0_20px_50px_rgba(0,0,0,0.65)] p-3.5 flex flex-col gap-3 font-sans text-xs text-left animate-fade-in" >
+        <div className="ml-3 w-[350px] bg-[#01080c]/98 backdrop-blur-md border border-[#00b857]/20 rounded-xl shadow-[0_20px_50px_rgba(0,0,0,0.65)] p-3.5 flex flex-col gap-3 font-sans text-xs text-left animate-fade-in" >
             <div className="flex flex-col gap-1 select-none" >
                 <div className="flex items-center justify-between" >
                     <div className="flex items-center gap-1.5" >

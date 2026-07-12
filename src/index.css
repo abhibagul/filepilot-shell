@@ -377,3 +377,13 @@ body {
   color: #10b981 !important;
 }
 
+/* ── Custom Loader Animations ── */
+@keyframes loadingBar {
+  0% { transform: translateX(-100%); }
+  50% { transform: translateX(0%); }
+  100% { transform: translateX(100%); }
+}
+.animate-loading-bar {
+  animation: loadingBar 2s infinite linear;
+}
+
