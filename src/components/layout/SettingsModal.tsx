@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { X, Award, AlertCircle, CheckCircle, Loader2, Server, Lock, UploadCloud, Download, Heart, FolderArchive, ExternalLink, Terminal, Keyboard, Plug, Info, Sparkles } from 'lucide-react';
+import { X, Award, AlertCircle, CheckCircle, Loader2, Server, Lock, UploadCloud, Download, Heart, FolderArchive, ExternalLink, Terminal, Keyboard, Plug, Info, Sparkles, Clock } from 'lucide-react';
 import { useConnectionStore } from '../../stores/connectionStore';
 import { getSetting, saveSetting, fetchVaultProfiles } from '../../lib/tauri-api';
 import { useMacroStore } from '../../stores/macroStore';
@@ -1447,13 +1447,17 @@ export function SettingsModal({ onClose, initialTab }: SettingsModalProps) {
 
                     {!isVaultUnlocked && (
                       <div className="absolute inset-0 bg-[#000e15]/90 backdrop-blur-sm rounded-xl flex flex-col items-center justify-center p-6 text-center space-y-3.5 z-10 border border-slate-850">
+                        <div className="flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-500/10 border border-amber-500/25 text-amber-500 text-[8px] font-extrabold tracking-wider uppercase mb-1">
+                          <Clock size={9} />
+                          <span>Coming Soon</span>
+                        </div>
                         <div className="p-3 bg-slate-900/60 rounded-full border border-slate-800/80 shadow-md">
                           <Lock className="text-[#00b857]" size={20} />
                         </div>
                         <div className="space-y-1">
                           <span className="font-extrabold text-[11px] text-slate-100 uppercase tracking-wider block">Enterprise Vault</span>
                           <span className="text-[10px] text-slate-400 block leading-normal font-sans max-w-[200px]">
-                            Secure corporate credentials synchronization requires an active Enterprise License.
+                            Secure corporate credentials synchronization is coming soon. Enter activation key to unlock.
                           </span>
                         </div>
                         <div className="w-full max-w-[180px] space-y-2 pt-1.5">
