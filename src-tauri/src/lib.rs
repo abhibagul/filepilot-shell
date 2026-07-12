@@ -101,7 +101,6 @@ pub fn run() {
             commands::ssh_pty::append_to_transcript,
             commands::ssh_pty::list_serial_ports,
             commands::ssh_pty::select_log_file,
-            commands::ssh_pty::get_pty_session_history,
             commands::tunnels::start_tunnel,
             commands::tunnels::stop_tunnel,
             commands::tunnels::list_tunnels,
@@ -133,7 +132,6 @@ pub fn run() {
             commands::plugin::select_and_install_plugin,
             close_splashscreen,
             get_cli_args,
-            create_secondary_window,
         ])
         .setup(|app| {
             let app_handle = app.handle().clone();
@@ -203,19 +201,4 @@ async fn close_splashscreen(app_handle: tauri::AppHandle) {
 #[tauri::command]
 fn get_cli_args() -> Vec<String> {
     std::env::args().collect()
-}
-
-#[tauri::command]
-async fn create_secondary_window(app_handle: tauri::AppHandle, label: String, tab_id: String) -> Result<(), String> {
-    let url = format!("index.html?tabId={}", tab_id);
-    let _window = tauri::WebviewWindowBuilder::new(
-        &app_handle,
-        &label,
-        tauri::WebviewUrl::App(url.into())
-    )
-    .title("FilePilot Shell - Secondary Window")
-    .inner_size(800.0, 600.0)
-    .build()
-    .map_err(|e| e.to_string())?;
-    Ok(())
 }

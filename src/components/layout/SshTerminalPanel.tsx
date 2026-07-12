@@ -130,7 +130,6 @@ interface TerminalTab {
     collabPassword?: string;
     protocol?: 'ssh' | 'telnet' | 'rlogin' | 'raw' | 'serial' | 'local';
     options?: Record<string, string>;
-    windowLabel?: string;
 }
 
 function decodeBytesToString(bytes: number[] | Uint8Array, encoding: string): string {
@@ -268,14 +267,6 @@ const getHomePrefix = (username: string, homeDir?: string) => {
 // Module-level cache to persist terminal instances and tabs list across component mounts/unmounts
 const globalTerminals: Record<string, { term: Terminal; fit: FitAddon; search?: SearchAddon; unlisten?: () => void }> = {};
 let globalTabs: TerminalTab[] = [];
-if (typeof window !== 'undefined') {
-    const saved = localStorage.getItem('filepilot_terminal_tabs');
-    if (saved) {
-        try {
-            globalTabs = JSON.parse(saved);
-        } catch {}
-    }
-}
 let globalActiveTabId: string | null = null;
 
 
@@ -2826,8 +2817,8 @@ const CursorAiAssistantComponent = ({ paneId, isWindowsLocal, onClose }: { paneI
 
 export function SshTerminalPanel() {
     const terminalsRef = { current: globalTerminals };
+
     const lastConnectRequest = useConnectionStore((s) => s.lastConnectRequest);
-    const [windowLabel, setWindowLabel] = useState('main');
     const [draggedTabId, setDraggedTabId] = useState<string | null>(null);
     const draggedTabIdRef = useRef<string | null>(null);
 
@@ -2850,58 +2841,9 @@ export function SshTerminalPanel() {
         setTabsState((prev) => {
             const next = typeof val === 'function' ? val(prev) : val;
             globalTabs = next;
-            if (typeof window !== 'undefined') {
-                localStorage.setItem('filepilot_terminal_tabs', JSON.stringify(next));
-            }
             return next;
         });
     };
-
-    useEffect(() => {
-        if (typeof window !== 'undefined') {
-            import('@tauri-apps/api/webviewWindow').then(({ getCurrentWebviewWindow }) => {
-                const label = getCurrentWebviewWindow().label;
-                setWindowLabel(label);
-                
-                const savedActive = localStorage.getItem(`active_tab_${label}`);
-                if (savedActive) {
-                    setActiveTabIdState(savedActive);
-                }
-            }).catch(() => {});
-        }
-    }, []);
-
-    useEffect(() => {
-        const handleStorageChange = (e: StorageEvent) => {
-            if (e.key === 'filepilot_terminal_tabs' && e.newValue) {
-                try {
-                    const parsed = JSON.parse(e.newValue);
-                    if (JSON.stringify(parsed) !== JSON.stringify(globalTabs)) {
-                        setTabsState(parsed);
-                        globalTabs = parsed;
-                    }
-                } catch {}
-            }
-        };
-        window.addEventListener('storage', handleStorageChange);
-        return () => window.removeEventListener('storage', handleStorageChange);
-    }, []);
-
-    useEffect(() => {
-        if (windowLabel && windowLabel !== 'main') {
-            const myTabs = tabs.filter(t => (t.windowLabel || 'main') === windowLabel);
-            if (myTabs.length > 0 && !activeTabId) {
-                setActiveTabId(myTabs[0].id);
-            }
-        }
-    }, [tabs, windowLabel, activeTabId]);
-
-    useEffect(() => {
-        const myTabs = tabs.filter(t => (t.windowLabel || 'main') === windowLabel);
-        if (windowLabel === 'main' && myTabs.length === 0) {
-            handleAddTab();
-        }
-    }, [windowLabel, tabs]);
 
     const [isVoiceConnected, setIsVoiceConnected] = useState(false);
     const [isMuted, setIsMuted] = useState(false);
@@ -3009,9 +2951,6 @@ export function SshTerminalPanel() {
         setActiveTabIdState((prev) => {
             const next = typeof val === 'function' ? val(prev) : val;
             globalActiveTabId = next;
-            if (typeof window !== 'undefined' && windowLabel) {
-                localStorage.setItem(`active_tab_${windowLabel}`, next || '');
-            }
             return next;
         });
     };
@@ -5302,13 +5241,6 @@ const handleCloseTab = (tabId: string) => {
             setActiveTabId(null);
         }
     }
-
-    const windowTabs = newTabs.filter(t => (t.windowLabel || 'main') === windowLabel);
-    if (windowTabs.length === 0 && windowLabel !== 'main') {
-        import('@tauri-apps/api/webviewWindow').then(({ getCurrentWebviewWindow }) => {
-            getCurrentWebviewWindow().close().catch(() => {});
-        }).catch(() => {});
-    }
 };
 
 const handleDuplicateTab = (tabToDuplicate: TerminalTab) => {
@@ -5353,52 +5285,15 @@ const handleDrop = (e: React.DragEvent, targetTabId: string) => {
         if (dragIndex === -1 || hoverIndex === -1) return prev;
 
         const draggedTab = list[dragIndex];
-        if ((draggedTab.windowLabel || 'main') !== windowLabel) return prev;
-
         list.splice(dragIndex, 1);
         list.splice(hoverIndex, 0, draggedTab);
         return list;
     });
 };
 
-const handleDragEnd = (e: React.DragEvent) => {
-    const tabId = draggedTabIdRef.current;
+const handleDragEnd = () => {
     setDraggedTabId(null);
     draggedTabIdRef.current = null;
-    if (!tabId) return;
-
-    const isOutside = e.clientX < 0 || e.clientX > window.innerWidth || e.clientY < 0 || e.clientY > window.innerHeight;
-    if (isOutside || e.dataTransfer.dropEffect === 'none') {
-        const tab = tabs.find(t => t.id === tabId);
-        if (tab && tab.type !== 'welcome' && tab.type !== 'ssh-macro-editor') {
-            handleDragOut(tabId);
-        }
-    }
-};
-
-const handleDragOut = async (tabId: string) => {
-    const newWindowLabel = `window_${Date.now()}`;
-    
-    setTabs((prev) =>
-        prev.map((t) => (t.id === tabId ? { ...t, windowLabel: newWindowLabel } : t))
-    );
-
-    if (activeTabId === tabId) {
-        setActiveTabId(null);
-    }
-
-    try {
-        await invoke('create_secondary_window', {
-            label: newWindowLabel,
-            tabId: tabId,
-        });
-    } catch (err) {
-        console.error('Failed to create secondary window:', err);
-        setTabs((prev) =>
-            prev.map((t) => (t.id === tabId ? { ...t, windowLabel: windowLabel } : t))
-        );
-        setActiveTabId(tabId);
-    }
 };
 
 const handleApplySettings = () => {
@@ -6414,136 +6309,10 @@ const handleToggleMaximizePane = (paneId: string) => {
         if (session) return;
 
         const activeTermSettings = useTerminalSettingsStore.getState().settings;
+        if (activeTermSettings.autoLogAllSessions) {
+            setLoggingPaneIds((prev) => ({ ...prev, [paneId]: true }));
+        }
         const themeConfig = TERMINAL_THEMES[activeTermSettings.themeName] || TERMINAL_THEMES['slate-green'];
-
-        invoke('get_pty_session_history', { tabId: paneId })
-            .then((bytes: any) => {
-                console.log(`[Multi-Window] Attaching to existing backend PTY session for pane: ${paneId}`);
-                
-                const term = new Terminal({
-                    cursorBlink: activeTermSettings.cursorBlink,
-                    fontSize: activeTermSettings.fontSize,
-                    lineHeight: activeTermSettings.lineHeight,
-                    fontFamily: activeTermSettings.fontFamily,
-                    cursorStyle: activeTermSettings.cursorStyle,
-                    scrollback: activeTermSettings.scrollback || 5000,
-                    theme: {
-                        background: themeConfig.background,
-                        foreground: themeConfig.foreground,
-                        cursor: themeConfig.cursor,
-                        black: themeConfig.black,
-                        red: themeConfig.red,
-                        green: themeConfig.green,
-                        yellow: themeConfig.yellow,
-                        blue: themeConfig.blue,
-                        magenta: themeConfig.magenta,
-                        cyan: themeConfig.cyan,
-                        white: themeConfig.white,
-                    },
-                });
-
-                const fitAddon = new FitAddon();
-                term.loadAddon(fitAddon);
-
-                const searchAddon = new SearchAddon();
-                term.loadAddon(searchAddon);
-
-                if (activeTermSettings.webgl) {
-                    try {
-                        const webglAddon = new WebglAddon();
-                        term.loadAddon(webglAddon);
-                    } catch (err) {
-                        console.warn('Failed to load xterm WebglAddon, falling back to canvas:', err);
-                    }
-                }
-
-                if (activeTermSettings.imageAddon) {
-                    try {
-                        const imageAddon = new ImageAddon();
-                        term.loadAddon(imageAddon);
-                    } catch (err) {
-                        console.warn('Failed to load xterm ImageAddon:', err);
-                    }
-                }
-
-                const encoding = tab.options?.encoding || activeTermSettings.encoding || 'utf-8';
-                const decoder = getDecoder(paneId, encoding);
-                const decoded = decoder.decode(new Uint8Array(bytes as number[]), { stream: true });
-                if (decoded) {
-                    term.write(decoded);
-                }
-
-                updateTabStatus(tab.id, 'connected');
-
-                import('@tauri-apps/api/event').then(async ({ listen }) => {
-                    const eventName = tab.isLocal ? `local-stdout:${paneId}` : `ssh-stdout:${paneId}`;
-                    const unlistenStdout = await listen<number[]>(eventName, (event) => {
-                        const bytes = event.payload;
-                        const decoded = decoder.decode(new Uint8Array(bytes), { stream: true });
-                        if (!decoded) return;
-                        term.write(decoded);
-
-                        if (isRecordingRef.current[paneId]) {
-                            if (!recordingLogsRef.current[paneId]) {
-                                recordingLogsRef.current[paneId] = [];
-                            }
-                            recordingLogsRef.current[paneId].push({ time: Date.now(), type: 'output', data: decoded });
-                        }
-                        if (recordingsRef.current[paneId]) {
-                            recordStdoutFrame(paneId, decoded);
-                        }
-                    });
-
-                    const closedEvent = tab.isLocal ? `local-closed:${paneId}` : `ssh-closed:${paneId}`;
-                    const unlistenClosed = await listen<void>(closedEvent, () => {
-                        updateTabStatus(tab.id, 'disconnected');
-                        term.writeln(tab.isLocal ? '\r\n\x1b[31mLocal shell closed.\x1b[0m' : '\r\n\x1b[31mSSH connection closed.\x1b[0m');
-                    });
-
-                    if (terminalsRef.current[paneId]) {
-                        terminalsRef.current[paneId].unlisten = () => {
-                            unlistenStdout();
-                            unlistenClosed();
-                        };
-                    }
-                });
-
-                term.onData((data) => {
-                    if (isInputsLockedRef.current) return;
-                    const group = paneBroadcastGroupsRef.current[paneId];
-                    if (group) {
-                        const targetPanes = Object.entries(paneBroadcastGroupsRef.current)
-                            .filter(([_, g]) => g === group)
-                            .map(([pId]) => pId);
-                        for (const pId of targetPanes) {
-                            invoke('write_ssh_input_str', { tabId: pId, text: data, encoding }).catch(() => { });
-                        }
-                    } else {
-                        invoke('write_ssh_input_str', { tabId: paneId, text: data, encoding }).catch(() => { });
-                    }
-                });
-
-                term.onResize(({ cols, rows }) => {
-                    if ((term as any).isProgrammaticResizing) return;
-                    invoke('resize_ssh_pty', { tabId: paneId, cols, rows }).catch(() => { });
-                });
-
-                terminalsRef.current[paneId] = { term, fit: fitAddon, search: searchAddon };
-                const el = terminalElementsRef.current[paneId];
-                if (el) {
-                    el.innerHTML = '';
-                    term.open(el);
-                    safeLoadLigatures(term);
-                    if (term.element && term.element.getBoundingClientRect().width > 0) { try { fitAddon.fit(); } catch {} }
-                    if (!isAnyPopupOpen) {
-                        term.focus();
-                    }
-                }
-            })
-            .catch(() => {
-                if (activeTermSettings.autoLogAllSessions) {
-                    setLoggingPaneIds((prev) => ({ ...prev, [paneId]: true }));
-                }
 
         // Create new xterm terminal
         const term = new Terminal({
@@ -7595,7 +7364,6 @@ const handleToggleMaximizePane = (paneId: string) => {
                     term.writeln(`\r\n\x1b[31mSSH PTY Connection failed: ${errMsg}\x1b[0m`);
                 }
             });
-        });
     };
 
     useEffect(() => {
@@ -7739,7 +7507,6 @@ const handleToggleMaximizePane = (paneId: string) => {
 
 
     const activeTab = tabs.find((t) => t.id === activeTabId);
-    const myTabs = tabs.filter((t) => (t.windowLabel || 'main') === windowLabel);
 
     useEffect(() => {
         if (activeTab && activeTab.isCollabHost) {
@@ -7764,7 +7531,7 @@ const handleToggleMaximizePane = (paneId: string) => {
             {/* Tab row */ }
             < div className = "flex items-center gap-1.5 overflow-x-auto py-1.5 scrollbar-thin" >
             {
-                myTabs.map((tab) => {
+                tabs.map((tab) => {
                     const isActive = tab.id === activeTabId;
                     const isEditing = editingTabId === tab.id;
 
