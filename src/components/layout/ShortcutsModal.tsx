@@ -11,7 +11,7 @@ export function ShortcutsModal({ onClose }: ShortcutsModalProps) {
     { keys: ['Ctrl', 'S'], desc: 'Open Settings panel' },
     { keys: ['?'], desc: 'Toggle keyboard shortcuts menu (this panel)' },
     { keys: ['Esc'], desc: 'Close any active overlay modal' },
-    { keys: ['Ctrl', 'Alt', 'A'], desc: 'Ask FilePilots Autopilot at cursor position' },
+    { keys: ['Ctrl', 'Alt', 'A'], desc: 'Ask Autopilot at cursor position' },
     { keys: ['Ctrl', 'Alt', 'T'], desc: 'Create a new session tab' },
     { keys: ['Ctrl', 'Alt', 'W'], desc: 'Close the active session tab' },
     { keys: ['Ctrl', 'Alt', '→'], desc: 'Navigate to the next session tab' },
