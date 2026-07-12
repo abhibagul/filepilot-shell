@@ -394,19 +394,37 @@ pub async fn start_ssh_pty_session(
         let b_user = bastion_user.as_deref().unwrap_or("root");
         let mut b_authenticated = false;
 
-        if let Some(ref key) = bastion_key_content {
-            let temp_dir = std::env::temp_dir();
-            let temp_key_path = temp_dir.join(format!("filepilot_temp_bastion_key_{}.pem", uuid::Uuid::new_v4()));
-            if std::fs::write(&temp_key_path, key).is_ok() {
-                let res = bastion_sess.userauth_pubkey_file(b_user, None, &temp_key_path, None);
-                let _ = std::fs::remove_file(&temp_key_path);
-                res.map_err(|e| format!("Bastion private key authentication failed: {}", e))?;
+        #[cfg(target_os = "windows")]
+        {
+            if let Some(ref key) = bastion_key_content {
+                let temp_dir = std::env::temp_dir();
+                let temp_key_path = temp_dir.join(format!("filepilot_temp_bastion_key_{}.pem", uuid::Uuid::new_v4()));
+                if std::fs::write(&temp_key_path, key).is_ok() {
+                    let res = bastion_sess.userauth_pubkey_file(b_user, None, &temp_key_path, None);
+                    let _ = std::fs::remove_file(&temp_key_path);
+                    res.map_err(|e| format!("Bastion private key authentication failed: {}", e))?;
+                    b_authenticated = true;
+                }
+            } else if let Some(ref path) = bastion_key_path {
+                bastion_sess.userauth_pubkey_file(b_user, None, std::path::Path::new(path), None)
+                    .map_err(|e| format!("Bastion private key path authentication failed: {}", e))?;
                 b_authenticated = true;
             }
-        } else if let Some(ref path) = bastion_key_path {
-            bastion_sess.userauth_pubkey_file(b_user, None, std::path::Path::new(path), None)
-                .map_err(|e| format!("Bastion private key path authentication failed: {}", e))?;
-            b_authenticated = true;
+        }
+
+        #[cfg(not(target_os = "windows"))]
+        {
+            if let Some(ref key) = bastion_key_content {
+                bastion_sess.userauth_pubkey_memory(b_user, None, key, None)
+                    .map_err(|e| format!("Bastion private key authentication failed: {}", e))?;
+                b_authenticated = true;
+            } else if let Some(ref path) = bastion_key_path {
+                let key = std::fs::read_to_string(path)
+                    .map_err(|e| format!("Failed to read Bastion private key file: {}", e))?;
+                bastion_sess.userauth_pubkey_memory(b_user, None, &key, None)
+                    .map_err(|e| format!("Bastion private key path authentication failed: {}", e))?;
+                b_authenticated = true;
+            }
         }
 
         if !b_authenticated {
@@ -790,56 +808,23 @@ pub async fn start_ssh_pty_session(
     let username = credentials.username.as_deref().unwrap_or("root");
     
     if let Some(ref options) = credentials.options {
-        let pubkey_content = options.get("public_key");
-        let pubkey_path_str = options.get("public_key_path");
+        let pubkey_content = options.get("public_key").map(|s| s.as_str());
+        let pubkey_path_str = options.get("public_key_path").map(|s| s.as_str());
+        let private_key_content = options.get("private_key").map(|s| s.as_str());
+        let private_key_path_str = options.get("private_key_path").map(|s| s.as_str());
+        let passphrase = options.get("private_key_passphrase").map(|s| s.as_str());
 
-        let pubkey_temp_file = if let Some(content) = pubkey_content {
-            let temp_dir = std::env::temp_dir();
-            let path = temp_dir.join(format!("filepilot_temp_ssh_pubkey_{}.pub", uuid::Uuid::new_v4()));
-            if std::fs::write(&path, content).is_ok() {
-                Some(path)
-            } else {
-                None
-            }
-        } else {
-            None
-        };
-
-        let pubkey_path = pubkey_temp_file.as_ref()
-            .map(|p| p.as_path())
-            .or_else(|| pubkey_path_str.map(|s| std::path::Path::new(s)));
-
-        if let Some(key_content) = options.get("private_key") {
-            let temp_dir = std::env::temp_dir();
-            let temp_key_path = temp_dir.join(format!("filepilot_temp_ssh_key_{}.pem", uuid::Uuid::new_v4()));
-            if let Ok(_) = std::fs::write(&temp_key_path, key_content) {
-                let passphrase = options.get("private_key_passphrase").map(|s| s.as_str());
-                let res = sess.userauth_pubkey_file(username, pubkey_path, &temp_key_path, passphrase);
-                let _ = std::fs::remove_file(&temp_key_path);
-                if let Some(ref path) = pubkey_temp_file {
-                    let _ = std::fs::remove_file(path);
-                }
-                res.map_err(|e| format!("SSH private key authentication failed: {}", e))?;
-                authenticated = true;
-            } else {
-                if let Some(ref path) = pubkey_temp_file {
-                    let _ = std::fs::remove_file(path);
-                }
-                return Err("Failed to write temporary private key for authentication".to_string());
-            }
-        } else if let Some(key_path) = options.get("private_key_path") {
-            let passphrase = options.get("private_key_passphrase").map(|s| s.as_str());
-            let path = std::path::Path::new(key_path);
-            let res = sess.userauth_pubkey_file(username, pubkey_path, path, passphrase);
-            if let Some(ref path) = pubkey_temp_file {
-                let _ = std::fs::remove_file(path);
-            }
-            res.map_err(|e| format!("SSH private key file authentication failed: {}", e))?;
+        if private_key_content.is_some() || private_key_path_str.is_some() {
+            authenticate_pubkey(
+                &sess,
+                username,
+                pubkey_content,
+                pubkey_path_str,
+                private_key_content,
+                private_key_path_str,
+                passphrase,
+            )?;
             authenticated = true;
-        } else {
-            if let Some(ref path) = pubkey_temp_file {
-                let _ = std::fs::remove_file(path);
-            }
         }
     }
 
@@ -1156,48 +1141,58 @@ pub async fn start_local_pty_session(
     app_handle: AppHandle,
     state: State<'_, AppState>,
     tab_id: String,
-    _cols: u32,
-    _rows: u32,
+    cols: u32,
+    rows: u32,
     parent_tab_id: Option<String>,
 ) -> Result<(), String> {
-    info!("Starting Local PTY session for tab {}", tab_id);
+    info!("Starting Local PTY session for tab {} with size {}x{}", tab_id, cols, rows);
+
+    let cols = if cols == 0 { 80 } else { cols };
+    let rows = if rows == 0 { 24 } else { rows };
+
+    use portable_pty::PtySystem;
+    let pty_system = portable_pty::NativePtySystem::default();
+    let pair = pty_system
+        .openpty(portable_pty::PtySize {
+            rows: rows as u16,
+            cols: cols as u16,
+            pixel_width: 0,
+            pixel_height: 0,
+        })
+        .map_err(|e| format!("Failed to open PTY pair: {}", e))?;
 
     #[cfg(target_os = "windows")]
     let shell_cmd = "powershell.exe";
     #[cfg(not(target_os = "windows"))]
-    let shell_cmd = "/bin/bash";
+    let shell_cmd = std::env::var("SHELL").unwrap_or_else(|_| "/bin/bash".to_string());
 
-    use tokio::process::Command;
-    use std::process::Stdio;
-    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let cmd = portable_pty::CommandBuilder::new(&shell_cmd);
+    let child = pair.slave.spawn_command(cmd)
+        .map_err(|e| format!("Failed to spawn local PTY shell (cmd: {}): {}", shell_cmd, e))?;
 
-    let mut child = Command::new(shell_cmd)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .map_err(|e| format!("Failed to spawn local shell (cmd: {}): {}", shell_cmd, e))?;
-
-    let mut stdin = child.stdin.take().ok_or_else(|| "Failed to open stdin".to_string())?;
-    let mut stdout = child.stdout.take().ok_or_else(|| "Failed to open stdout".to_string())?;
-    let mut stderr = child.stderr.take().ok_or_else(|| "Failed to open stderr".to_string())?;
+    let mut reader = pair.master.try_clone_reader()
+        .map_err(|e| format!("Failed to clone master PTY reader: {}", e))?;
+    let mut writer = pair.master.take_writer()
+        .map_err(|e| format!("Failed to take master PTY writer: {}", e))?;
 
     let (input_tx, mut input_rx) = mpsc::channel::<Vec<u8>>(1024);
     let (cancel_tx, mut cancel_rx) = mpsc::channel::<()>(1);
 
     let stdout_cache = std::sync::Arc::new(tokio::sync::Mutex::new(Vec::new()));
-    let stdout_cache_clone1 = stdout_cache.clone();
-    let stdout_cache_clone2 = stdout_cache.clone();
 
-    // Reader task for stdout
+    // Reader thread
     let app_handle_clone = app_handle.clone();
     let tab_id_clone = tab_id.clone();
-    let state_clone1 = state.inner().clone();
-    let parent_id_clone1 = parent_tab_id.clone();
-    tokio::spawn(async move {
-        let mut buf = [0u8; 4096];
+    let state_clone = state.inner().clone();
+    let parent_id_clone = parent_tab_id.clone();
+    let stdout_cache_clone_r = stdout_cache.clone();
+
+    std::thread::spawn(move || {
+        use std::io::Read;
+        let mut buf = [0u8; 8192];
+        let rt = tokio::runtime::Handle::current();
         loop {
-            match stdout.read(&mut buf).await {
+            match reader.read(&mut buf) {
                 Ok(0) => {
                     info!("Local PTY stdout EOF for tab {}", tab_id_clone);
                     break;
@@ -1208,7 +1203,7 @@ pub async fn start_local_pty_session(
 
                     // Append stdout to cache
                     {
-                        let mut cache = stdout_cache_clone1.lock().await;
+                        let mut cache = rt.block_on(stdout_cache_clone_r.lock());
                         cache.extend_from_slice(&packet);
                         if cache.len() > 65536 {
                             let drain_size = cache.len() - 65536;
@@ -1218,15 +1213,15 @@ pub async fn start_local_pty_session(
 
                     // Broadcast to connected guest peers if any
                     let guests_opt = {
-                        let hosts = state_clone1.collab_hosts.read().await;
-                        if let Some(ref parent_id) = parent_id_clone1 {
+                        let hosts = rt.block_on(state_clone.collab_hosts.read());
+                        if let Some(ref parent_id) = parent_id_clone {
                             hosts.get(parent_id).map(|h| h.guests.clone())
                         } else {
                             hosts.get(&tab_id_clone).map(|h| h.guests.clone())
                         }
                     };
                     if let Some(guests_mutex) = guests_opt {
-                        let mut guests = guests_mutex.lock().await;
+                        let mut guests = rt.block_on(guests_mutex.lock());
                         let msg = serde_json::json!({
                             "type": "stdout",
                             "pane_id": tab_id_clone,
@@ -1238,7 +1233,7 @@ pub async fn start_local_pty_session(
                         let mut closed_indices = Vec::new();
                         for (idx, guest) in guests.iter_mut().enumerate() {
                             use tokio::io::AsyncWriteExt;
-                            if guest.write_all(&msg_bytes).await.is_err() || guest.flush().await.is_err() {
+                            if rt.block_on(guest.write_all(&msg_bytes)).is_err() || rt.block_on(guest.flush()).is_err() {
                                 closed_indices.push(idx);
                             }
                         }
@@ -1256,84 +1251,32 @@ pub async fn start_local_pty_session(
         let _ = app_handle_clone.emit(&format!("local-closed:{}", tab_id_clone), ());
     });
 
-    // Reader task for stderr
-    let app_handle_clone2 = app_handle.clone();
-    let tab_id_clone2 = tab_id.clone();
-    let state_clone2 = state.inner().clone();
-    let parent_id_clone2 = parent_tab_id.clone();
-    tokio::spawn(async move {
-        let mut buf = [0u8; 4096];
+    // Writer thread
+    let tab_id_clone_w = tab_id.clone();
+    std::thread::spawn(move || {
+        let rt = tokio::runtime::Handle::current();
+        use std::io::Write;
         loop {
-            match stderr.read(&mut buf).await {
-                Ok(0) => break,
-                Ok(n) => {
-                    let packet = buf[..n].to_vec();
-                    let _ = app_handle_clone2.emit(&format!("local-stdout:{}", tab_id_clone2), packet.clone());
-
-                    // Append stdout to cache
-                    {
-                        let mut cache = stdout_cache_clone2.lock().await;
-                        cache.extend_from_slice(&packet);
-                        if cache.len() > 65536 {
-                            let drain_size = cache.len() - 65536;
-                            cache.drain(0..drain_size);
-                        }
-                    }
-
-                    // Broadcast to connected guest peers if any
-                    let guests_opt = {
-                        let hosts = state_clone2.collab_hosts.read().await;
-                        if let Some(ref parent_id) = parent_id_clone2 {
-                            hosts.get(parent_id).map(|h| h.guests.clone())
-                        } else {
-                            hosts.get(&tab_id_clone2).map(|h| h.guests.clone())
-                        }
-                    };
-                    if let Some(guests_mutex) = guests_opt {
-                        let mut guests = guests_mutex.lock().await;
-                        let msg = serde_json::json!({
-                            "type": "stdout",
-                            "pane_id": tab_id_clone2,
-                            "data": packet
-                        });
-                        let mut msg_bytes = serde_json::to_vec(&msg).unwrap_or_default();
-                        msg_bytes.push(b'\n');
-
-                        let mut closed_indices = Vec::new();
-                        for (idx, guest) in guests.iter_mut().enumerate() {
-                            use tokio::io::AsyncWriteExt;
-                            if guest.write_all(&msg_bytes).await.is_err() || guest.flush().await.is_err() {
-                                closed_indices.push(idx);
-                            }
-                        }
-                        for idx in closed_indices.into_iter().rev() {
-                            guests.remove(idx);
-                        }
-                    }
+            let data_opt = rt.block_on(async {
+                tokio::select! {
+                    data = input_rx.recv() => data,
+                    _ = cancel_rx.recv() => None,
                 }
-                Err(_) => break,
-            }
-        }
-    });
+            });
 
-    // Writer task for stdin
-    tokio::spawn(async move {
-        loop {
-            tokio::select! {
-                Some(data) = input_rx.recv() => {
-                    if stdin.write_all(&data).await.is_err() {
-                        break;
-                    }
-                    let _ = stdin.flush().await;
-                }
-                _ = cancel_rx.recv() => {
+            if let Some(data) = data_opt {
+                if writer.write_all(&data).is_err() || writer.flush().is_err() {
                     break;
                 }
+            } else {
+                break;
             }
         }
+        info!("Local PTY writer thread exited for tab {}", tab_id_clone_w);
     });
 
     let pty_session = crate::state::LocalPtySession {
+        master: pair.master,
         child,
         input_tx,
         cancel_tx: Some(cancel_tx),
@@ -1392,6 +1335,23 @@ pub async fn write_ssh_input(
 }
 
 #[tauri::command]
+pub async fn write_ssh_input_str(
+    state: State<'_, AppState>,
+    tab_id: String,
+    text: String,
+    encoding: String,
+) -> Result<(), String> {
+    let encoding_label = encoding.as_bytes();
+    let enc = encoding_rs::Encoding::for_label(encoding_label)
+        .ok_or_else(|| format!("Unsupported encoding: {}", encoding))?;
+    
+    let (bytes, _, _) = enc.encode(&text);
+    let bytes_vec = bytes.into_owned();
+
+    write_ssh_input(state, tab_id, bytes_vec).await
+}
+
+#[tauri::command]
 pub async fn resize_ssh_pty(
     state: State<'_, AppState>,
     tab_id: String,
@@ -1401,8 +1361,14 @@ pub async fn resize_ssh_pty(
     // Check if local session exists first
     {
         let local_sessions = state.local_pty_sessions.read().await;
-        if local_sessions.contains_key(&tab_id) {
-            // Local stdin/stdout pipe does not support resize, return Ok
+        if let Some(sess_arc) = local_sessions.get(&tab_id) {
+            let lock = sess_arc.lock().await;
+            lock.master.resize(portable_pty::PtySize {
+                rows: rows as u16,
+                cols: cols as u16,
+                pixel_width: 0,
+                pixel_height: 0,
+            }).map_err(|e| format!("Failed to resize local PTY: {}", e))?;
             return Ok(());
         }
     }
@@ -1439,7 +1405,7 @@ pub async fn close_ssh_pty(
             if let Some(cancel) = lock.cancel_tx.take() {
                 let _ = cancel.try_send(());
             }
-            let _ = lock.child.kill().await;
+            let _ = lock.child.kill();
             return Ok(());
         }
     }
@@ -1791,6 +1757,93 @@ fn write_session_log(log_path: &str, data: &[u8], strip_ansi: bool) {
         {
             let _ = file.write_all(&bytes_to_write);
         }
+    }
+}
+
+fn authenticate_pubkey(
+    sess: &ssh2::Session,
+    username: &str,
+    pubkey_content: Option<&str>,
+    pubkey_path_str: Option<&str>,
+    private_key_content: Option<&str>,
+    private_key_path_str: Option<&str>,
+    passphrase: Option<&str>,
+) -> Result<(), String> {
+    #[cfg(target_os = "windows")]
+    {
+        let pubkey_temp_file = if let Some(content) = pubkey_content {
+            let temp_dir = std::env::temp_dir();
+            let path = temp_dir.join(format!("filepilot_temp_ssh_pubkey_{}.pub", uuid::Uuid::new_v4()));
+            if std::fs::write(&path, content).is_ok() {
+                Some(path)
+            } else {
+                None
+            }
+        } else {
+            None
+        };
+
+        let pubkey_path = pubkey_temp_file.as_ref()
+            .map(|p| p.as_path())
+            .or_else(|| pubkey_path_str.map(|s| std::path::Path::new(s)));
+
+        if let Some(key_content) = private_key_content {
+            let temp_dir = std::env::temp_dir();
+            let temp_key_path = temp_dir.join(format!("filepilot_temp_ssh_key_{}.pem", uuid::Uuid::new_v4()));
+            if std::fs::write(&temp_key_path, key_content).is_ok() {
+                let res = sess.userauth_pubkey_file(username, pubkey_path, &temp_key_path, passphrase);
+                let _ = std::fs::remove_file(&temp_key_path);
+                if let Some(ref path) = pubkey_temp_file {
+                    let _ = std::fs::remove_file(path);
+                }
+                res.map_err(|e| format!("SSH private key authentication failed: {}", e))
+            } else {
+                if let Some(ref path) = pubkey_temp_file {
+                    let _ = std::fs::remove_file(path);
+                }
+                Err("Failed to write temporary private key for authentication".to_string())
+            }
+        } else if let Some(key_path) = private_key_path_str {
+            let path = std::path::Path::new(key_path);
+            let res = sess.userauth_pubkey_file(username, pubkey_path, path, passphrase);
+            if let Some(ref path) = pubkey_temp_file {
+                let _ = std::fs::remove_file(path);
+            }
+            res.map_err(|e| format!("SSH private key file authentication failed: {}", e))
+        } else {
+            if let Some(ref path) = pubkey_temp_file {
+                let _ = std::fs::remove_file(path);
+            }
+            Err("No SSH private key provided".to_string())
+        }
+    }
+
+    #[cfg(not(target_os = "windows"))]
+    {
+        let private_key = if let Some(content) = private_key_content {
+            content.to_string()
+        } else if let Some(path_str) = private_key_path_str {
+            std::fs::read_to_string(path_str)
+                .map_err(|e| format!("Failed to read SSH private key file: {}", e))?
+        } else {
+            return Err("No SSH private key provided".to_string());
+        };
+
+        let pubkey = if let Some(content) = pubkey_content {
+            Some(content.to_string())
+        } else if let Some(path_str) = pubkey_path_str {
+            std::fs::read_to_string(path_str).ok()
+        } else {
+            None
+        };
+
+        sess.userauth_pubkey_memory(
+            username,
+            pubkey.as_deref(),
+            &private_key,
+            passphrase,
+        )
+        .map_err(|e| format!("SSH key/certificate authentication failed: {}", e))
     }
 }
 

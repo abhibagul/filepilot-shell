@@ -106,6 +106,10 @@ export interface TerminalSettings {
   cursorStyle: 'block' | 'underline' | 'bar';
   cursorBlink: boolean;
   autoLogAllSessions: boolean;
+  scrollback: number;
+  encoding: string;
+  webgl: boolean;
+  imageAddon: boolean;
 }
 
 interface TerminalSettingsState {
@@ -118,11 +122,15 @@ interface TerminalSettingsState {
 const DEFAULT_SETTINGS: TerminalSettings = {
   themeName: 'slate-green',
   fontSize: 12.5,
-  fontFamily: "'JetBrains Mono', 'Fira Code', monospace",
+  fontFamily: "'JetBrainsMono Nerd Font', 'FiraCode Nerd Font', 'JetBrains Mono', 'Fira Code', monospace",
   lineHeight: 1.2,
   cursorStyle: 'block',
   cursorBlink: true,
   autoLogAllSessions: false,
+  scrollback: 5000,
+  encoding: 'utf-8',
+  webgl: true,
+  imageAddon: true,
 };
 
 export const useTerminalSettingsStore = create<TerminalSettingsState>((set, get) => ({
@@ -143,6 +151,10 @@ export const useTerminalSettingsStore = create<TerminalSettingsState>((set, get)
       const style = await getSetting('terminal_cursor_style') as any;
       const blink = await getSetting('terminal_cursor_blink');
       const autoLog = await getSetting('terminal_auto_log_all_sessions');
+      const scrollback = await getSetting('terminal_scrollback');
+      const encoding = await getSetting('terminal_encoding');
+      const webgl = await getSetting('terminal_webgl');
+      const imageAddon = await getSetting('terminal_image_addon');
 
       set((state) => ({
         settings: {
@@ -153,6 +165,10 @@ export const useTerminalSettingsStore = create<TerminalSettingsState>((set, get)
           cursorStyle: style || state.settings.cursorStyle,
           cursorBlink: blink ? blink === 'true' : state.settings.cursorBlink,
           autoLogAllSessions: autoLog ? autoLog === 'true' : state.settings.autoLogAllSessions,
+          scrollback: scrollback ? parseInt(scrollback, 10) || state.settings.scrollback : state.settings.scrollback,
+          encoding: encoding || state.settings.encoding,
+          webgl: webgl ? webgl === 'true' : state.settings.webgl,
+          imageAddon: imageAddon ? imageAddon === 'true' : state.settings.imageAddon,
         },
       }));
     } catch (e) {
@@ -170,6 +186,10 @@ export const useTerminalSettingsStore = create<TerminalSettingsState>((set, get)
       await saveSetting('terminal_cursor_style', s.cursorStyle);
       await saveSetting('terminal_cursor_blink', String(s.cursorBlink));
       await saveSetting('terminal_auto_log_all_sessions', String(s.autoLogAllSessions));
+      await saveSetting('terminal_scrollback', String(s.scrollback));
+      await saveSetting('terminal_encoding', s.encoding);
+      await saveSetting('terminal_webgl', String(s.webgl));
+      await saveSetting('terminal_image_addon', String(s.imageAddon));
     } catch (e) {
       console.error('Failed to save terminal settings:', e);
     }

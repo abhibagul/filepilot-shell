@@ -93,6 +93,7 @@ pub fn run() {
             commands::ssh_pty::start_ssh_pty_session,
             commands::ssh_pty::start_local_pty_session,
             commands::ssh_pty::write_ssh_input,
+            commands::ssh_pty::write_ssh_input_str,
             commands::ssh_pty::resize_ssh_pty,
             commands::ssh_pty::close_ssh_pty,
             commands::ssh_pty::execute_command_on_pty_session,

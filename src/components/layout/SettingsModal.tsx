@@ -190,6 +190,10 @@ export function SettingsModal({ onClose, initialTab }: SettingsModalProps) {
   const [terminalCursorStyle, setTerminalCursorStyle] = useState(terminalStore.settings.cursorStyle);
   const [terminalCursorBlink, setTerminalCursorBlink] = useState(terminalStore.settings.cursorBlink);
   const [terminalAutoLog, setTerminalAutoLog] = useState(terminalStore.settings.autoLogAllSessions);
+  const [terminalScrollback, setTerminalScrollback] = useState(terminalStore.settings.scrollback || 5000);
+  const [terminalEncoding, setTerminalEncoding] = useState(terminalStore.settings.encoding || 'utf-8');
+  const [terminalWebgl, setTerminalWebgl] = useState(terminalStore.settings.webgl !== false);
+  const [terminalImageAddon, setTerminalImageAddon] = useState(terminalStore.settings.imageAddon !== false);
   
   // Shortcuts customizer states
   const shortcutStore = useShortcutStore();
@@ -273,6 +277,10 @@ export function SettingsModal({ onClose, initialTab }: SettingsModalProps) {
       setTerminalCursorStyle(s.cursorStyle);
       setTerminalCursorBlink(s.cursorBlink);
       setTerminalAutoLog(s.autoLogAllSessions);
+      setTerminalScrollback(s.scrollback || 5000);
+      setTerminalEncoding(s.encoding || 'utf-8');
+      setTerminalWebgl(s.webgl !== false);
+      setTerminalImageAddon(s.imageAddon !== false);
     } else if (activeTab === 'shortcuts') {
       setLocalShortcuts(useShortcutStore.getState().shortcuts);
       setRecordingAction(null);
@@ -292,6 +300,10 @@ export function SettingsModal({ onClose, initialTab }: SettingsModalProps) {
         cursorStyle: terminalCursorStyle,
         cursorBlink: terminalCursorBlink,
         autoLogAllSessions: terminalAutoLog,
+        scrollback: terminalScrollback,
+        encoding: terminalEncoding,
+        webgl: terminalWebgl,
+        imageAddon: terminalImageAddon,
       });
       await useTerminalSettingsStore.getState().saveSettings();
       setSuccess('Terminal customization settings saved successfully.');
@@ -971,7 +983,7 @@ export function SettingsModal({ onClose, initialTab }: SettingsModalProps) {
                       />
                     </div>
                     {/* Line Height */}
-                    <div className="space-y-1 md:col-span-2">
+                    <div className="space-y-1">
                       <div className="flex items-center justify-between">
                         <span className="text-[9px] font-bold text-slate-400 uppercase tracking-wider">Line Height ({terminalLineHeight})</span>
                       </div>
@@ -983,6 +995,21 @@ export function SettingsModal({ onClose, initialTab }: SettingsModalProps) {
                         value={terminalLineHeight}
                         onChange={(e) => setTerminalLineHeight(parseFloat(e.target.value))}
                         className="w-full accent-[#00b857] h-1.5 bg-[#001721] rounded-lg cursor-pointer border border-border/40"
+                      />
+                    </div>
+                    {/* Scrollback Limit */}
+                    <div className="space-y-1">
+                      <div className="flex items-center justify-between">
+                        <span className="text-[9px] font-bold text-slate-400 uppercase tracking-wider">Scrollback Limit (Lines)</span>
+                      </div>
+                      <input
+                        type="number"
+                        min="100"
+                        max="100000"
+                        step="100"
+                        value={terminalScrollback}
+                        onChange={(e) => setTerminalScrollback(parseInt(e.target.value, 10) || 5000)}
+                        className="w-full px-3 py-1.5 bg-[#001721] border border-border text-slate-250 rounded-lg text-xs focus:outline-none focus:border-[#00b857] font-semibold"
                       />
                     </div>
                   </div>
@@ -1053,6 +1080,82 @@ export function SettingsModal({ onClose, initialTab }: SettingsModalProps) {
                           }`}
                         />
                       </button>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Emulation & Performance Customization */}
+                <div className="space-y-3.5 p-4 bg-[#000e15]/70 border border-slate-800/85 rounded-xl transition-all">
+                  <div className="space-y-0.5">
+                    <span className="font-extrabold text-slate-100 text-xs">Emulation & Performance</span>
+                    <span className="text-[10px] text-slate-400 block leading-normal">
+                      Configure character set decoding and GPU hardware rendering.
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    {/* Character Set Encoding */}
+                    <div className="space-y-1">
+                      <span className="text-[9px] font-bold text-slate-400 uppercase tracking-wider">Default Encoding / Codepage</span>
+                      <select
+                        value={terminalEncoding}
+                        onChange={(e) => setTerminalEncoding(e.target.value)}
+                        className="w-full px-3 py-1.5 bg-[#001721] border border-border text-slate-250 rounded-lg text-xs focus:outline-none focus:border-[#00b857] font-semibold cursor-pointer"
+                      >
+                        <option value="utf-8">UTF-8 Unicode</option>
+                        <option value="iso-8859-1">ISO-8859-1 (Latin-1)</option>
+                        <option value="windows-1252">Windows-1252 (ANSI)</option>
+                        <option value="ibm866">CP866 (Cyrillic)</option>
+                        <option value="shift-jis">Shift-JIS (Japanese)</option>
+                        <option value="gb18030">GB18030 / GBK (Chinese)</option>
+                      </select>
+                    </div>
+
+                    <div className="space-y-3">
+                      {/* WebGL Performance */}
+                      <div className="flex items-center justify-between">
+                        <div className="space-y-0.5">
+                          <span className="font-extrabold text-slate-100 text-xs">GPU Acceleration (WebGL)</span>
+                          <span className="text-[10px] text-slate-400 block leading-normal">
+                            Use hardware rendering for maximum terminal performance.
+                          </span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setTerminalWebgl(!terminalWebgl)}
+                          className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${
+                            terminalWebgl ? 'bg-[#00b857]' : 'bg-slate-800'
+                          }`}
+                        >
+                          <span
+                            className={`pointer-events-none inline-block h-4 w-4 transform rounded-full bg-white shadow ring-0 transition duration-200 ease-in-out ${
+                              terminalWebgl ? 'translate-x-4' : 'translate-x-0'
+                            }`}
+                          />
+                        </button>
+                      </div>
+
+                      {/* Sixel/Kitty Image Rendering */}
+                      <div className="flex items-center justify-between">
+                        <div className="space-y-0.5">
+                          <span className="font-extrabold text-slate-100 text-xs">Sixel / Inline Images</span>
+                          <span className="text-[10px] text-slate-400 block leading-normal">
+                            Render terminal graphics and inline images directly in the shell.
+                          </span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setTerminalImageAddon(!terminalImageAddon)}
+                          className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${
+                            terminalImageAddon ? 'bg-[#00b857]' : 'bg-slate-800'
+                          }`}
+                        >
+                          <span
+                            className={`pointer-events-none inline-block h-4 w-4 transform rounded-full bg-white shadow ring-0 transition duration-200 ease-in-out ${
+                              terminalImageAddon ? 'translate-x-4' : 'translate-x-0'
+                            }`}
+                          />
+                        </button>
+                      </div>
                     </div>
                   </div>
                 </div>

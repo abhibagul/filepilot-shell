@@ -259,19 +259,37 @@ pub(crate) async fn get_or_create_ssh_session(
         let b_user = bastion_user.as_deref().unwrap_or("root");
         let mut b_authenticated = false;
 
-        if let Some(ref key) = bastion_key_content {
-            let temp_dir = std::env::temp_dir();
-            let temp_key_path = temp_dir.join(format!("filepilot_temp_bastion_key_{}.pem", uuid::Uuid::new_v4()));
-            if std::fs::write(&temp_key_path, key).is_ok() {
-                let res = bastion_sess.userauth_pubkey_file(b_user, None, &temp_key_path, None);
-                let _ = std::fs::remove_file(&temp_key_path);
-                res.map_err(|e| format!("Bastion private key authentication failed: {}", e))?;
+        #[cfg(target_os = "windows")]
+        {
+            if let Some(ref key) = bastion_key_content {
+                let temp_dir = std::env::temp_dir();
+                let temp_key_path = temp_dir.join(format!("filepilot_temp_bastion_key_{}.pem", uuid::Uuid::new_v4()));
+                if std::fs::write(&temp_key_path, key).is_ok() {
+                    let res = bastion_sess.userauth_pubkey_file(b_user, None, &temp_key_path, None);
+                    let _ = std::fs::remove_file(&temp_key_path);
+                    res.map_err(|e| format!("Bastion private key authentication failed: {}", e))?;
+                    b_authenticated = true;
+                }
+            } else if let Some(ref path) = bastion_key_path {
+                bastion_sess.userauth_pubkey_file(b_user, None, std::path::Path::new(path), None)
+                    .map_err(|e| format!("Bastion private key path authentication failed: {}", e))?;
                 b_authenticated = true;
             }
-        } else if let Some(ref path) = bastion_key_path {
-            bastion_sess.userauth_pubkey_file(b_user, None, std::path::Path::new(path), None)
-                .map_err(|e| format!("Bastion private key path authentication failed: {}", e))?;
-            b_authenticated = true;
+        }
+
+        #[cfg(not(target_os = "windows"))]
+        {
+            if let Some(ref key) = bastion_key_content {
+                bastion_sess.userauth_pubkey_memory(b_user, None, key, None)
+                    .map_err(|e| format!("Bastion private key authentication failed: {}", e))?;
+                b_authenticated = true;
+            } else if let Some(ref path) = bastion_key_path {
+                let key = std::fs::read_to_string(path)
+                    .map_err(|e| format!("Failed to read Bastion private key file: {}", e))?;
+                bastion_sess.userauth_pubkey_memory(b_user, None, &key, None)
+                    .map_err(|e| format!("Bastion private key path authentication failed: {}", e))?;
+                b_authenticated = true;
+            }
         }
 
         if !b_authenticated {
@@ -432,56 +450,23 @@ pub(crate) async fn get_or_create_ssh_session(
     let mut authenticated = false;
     
     if let Some(ref options) = credentials.options {
-        let pubkey_content = options.get("public_key");
-        let pubkey_path_str = options.get("public_key_path");
+        let pubkey_content = options.get("public_key").map(|s| s.as_str());
+        let pubkey_path_str = options.get("public_key_path").map(|s| s.as_str());
+        let private_key_content = options.get("private_key").map(|s| s.as_str());
+        let private_key_path_str = options.get("private_key_path").map(|s| s.as_str());
+        let passphrase = options.get("private_key_passphrase").map(|s| s.as_str());
 
-        let pubkey_temp_file = if let Some(content) = pubkey_content {
-            let temp_dir = std::env::temp_dir();
-            let path = temp_dir.join(format!("filepilot_temp_ssh_pubkey_{}.pub", uuid::Uuid::new_v4()));
-            if std::fs::write(&path, content).is_ok() {
-                Some(path)
-            } else {
-                None
-            }
-        } else {
-            None
-        };
-
-        let pubkey_path = pubkey_temp_file.as_ref()
-            .map(|p| p.as_path())
-            .or_else(|| pubkey_path_str.map(|s| std::path::Path::new(s)));
-
-        if let Some(key_content) = options.get("private_key") {
-            let temp_dir = std::env::temp_dir();
-            let temp_key_path = temp_dir.join(format!("filepilot_temp_ssh_key_{}.pem", uuid::Uuid::new_v4()));
-            if let Ok(_) = std::fs::write(&temp_key_path, key_content) {
-                let passphrase = options.get("private_key_passphrase").map(|s| s.as_str());
-                let res = sess.userauth_pubkey_file(username, pubkey_path, &temp_key_path, passphrase);
-                let _ = std::fs::remove_file(&temp_key_path);
-                if let Some(ref path) = pubkey_temp_file {
-                    let _ = std::fs::remove_file(path);
-                }
-                res.map_err(|e| format!("SSH private key authentication failed: {}", e))?;
-                authenticated = true;
-            } else {
-                if let Some(ref path) = pubkey_temp_file {
-                    let _ = std::fs::remove_file(path);
-                }
-                return Err("Failed to write temporary private key for authentication".to_string());
-            }
-        } else if let Some(key_path) = options.get("private_key_path") {
-            let passphrase = options.get("private_key_passphrase").map(|s| s.as_str());
-            let path = std::path::Path::new(key_path);
-            let res = sess.userauth_pubkey_file(username, pubkey_path, path, passphrase);
-            if let Some(ref path) = pubkey_temp_file {
-                let _ = std::fs::remove_file(path);
-            }
-            res.map_err(|e| format!("SSH private key file authentication failed: {}", e))?;
+        if private_key_content.is_some() || private_key_path_str.is_some() {
+            authenticate_pubkey(
+                &sess,
+                username,
+                pubkey_content,
+                pubkey_path_str,
+                private_key_content,
+                private_key_path_str,
+                passphrase,
+            )?;
             authenticated = true;
-        } else {
-            if let Some(ref path) = pubkey_temp_file {
-                let _ = std::fs::remove_file(path);
-            }
         }
     }
 
@@ -788,5 +773,92 @@ impl ssh2::KeyboardInteractivePrompt for MfaPrompter {
             responses.push(String::new());
         }
         responses
+    }
+}
+
+fn authenticate_pubkey(
+    sess: &ssh2::Session,
+    username: &str,
+    pubkey_content: Option<&str>,
+    pubkey_path_str: Option<&str>,
+    private_key_content: Option<&str>,
+    private_key_path_str: Option<&str>,
+    passphrase: Option<&str>,
+) -> Result<(), String> {
+    #[cfg(target_os = "windows")]
+    {
+        let pubkey_temp_file = if let Some(content) = pubkey_content {
+            let temp_dir = std::env::temp_dir();
+            let path = temp_dir.join(format!("filepilot_temp_ssh_pubkey_{}.pub", uuid::Uuid::new_v4()));
+            if std::fs::write(&path, content).is_ok() {
+                Some(path)
+            } else {
+                None
+            }
+        } else {
+            None
+        };
+
+        let pubkey_path = pubkey_temp_file.as_ref()
+            .map(|p| p.as_path())
+            .or_else(|| pubkey_path_str.map(|s| std::path::Path::new(s)));
+
+        if let Some(key_content) = private_key_content {
+            let temp_dir = std::env::temp_dir();
+            let temp_key_path = temp_dir.join(format!("filepilot_temp_ssh_key_{}.pem", uuid::Uuid::new_v4()));
+            if std::fs::write(&temp_key_path, key_content).is_ok() {
+                let res = sess.userauth_pubkey_file(username, pubkey_path, &temp_key_path, passphrase);
+                let _ = std::fs::remove_file(&temp_key_path);
+                if let Some(ref path) = pubkey_temp_file {
+                    let _ = std::fs::remove_file(path);
+                }
+                res.map_err(|e| format!("SSH private key authentication failed: {}", e))
+            } else {
+                if let Some(ref path) = pubkey_temp_file {
+                    let _ = std::fs::remove_file(path);
+                }
+                Err("Failed to write temporary private key for authentication".to_string())
+            }
+        } else if let Some(key_path) = private_key_path_str {
+            let path = std::path::Path::new(key_path);
+            let res = sess.userauth_pubkey_file(username, pubkey_path, path, passphrase);
+            if let Some(ref path) = pubkey_temp_file {
+                let _ = std::fs::remove_file(path);
+            }
+            res.map_err(|e| format!("SSH private key file authentication failed: {}", e))
+        } else {
+            if let Some(ref path) = pubkey_temp_file {
+                let _ = std::fs::remove_file(path);
+            }
+            Err("No SSH private key provided".to_string())
+        }
+    }
+
+    #[cfg(not(target_os = "windows"))]
+    {
+        let private_key = if let Some(content) = private_key_content {
+            content.to_string()
+        } else if let Some(path_str) = private_key_path_str {
+            std::fs::read_to_string(path_str)
+                .map_err(|e| format!("Failed to read SSH private key file: {}", e))?
+        } else {
+            return Err("No SSH private key provided".to_string());
+        };
+
+        let pubkey = if let Some(content) = pubkey_content {
+            Some(content.to_string())
+        } else if let Some(path_str) = pubkey_path_str {
+            std::fs::read_to_string(path_str).ok()
+        } else {
+            None
+        };
+
+        sess.userauth_pubkey_memory(
+            username,
+            pubkey.as_deref(),
+            &private_key,
+            passphrase,
+        )
+        .map_err(|e| format!("SSH key/certificate authentication failed: {}", e))
     }
 }

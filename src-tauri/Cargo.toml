@@ -37,6 +37,8 @@ tar = "0.4"
 flate2 = "1.0"
 regex = "1"
 serialport = "4.5"
+portable-pty = "0.9"
+encoding_rs = "0.8"
 
 # Core crate
 filepilot-core = { workspace = true }

@@ -2,6 +2,9 @@
 import { Terminal } from 'xterm';
 import { FitAddon } from 'xterm-addon-fit';
 import { SearchAddon } from 'xterm-addon-search';
+import { WebglAddon } from '@xterm/addon-webgl';
+import { ImageAddon } from '@xterm/addon-image';
+import { LigaturesAddon } from '@xterm/addon-ligatures';
 import { useConnectionStore } from '../../stores/connectionStore';
 import { useFileSystemStore } from '../../stores/fileSystemStore';
 import { invoke } from '@tauri-apps/api/core';
@@ -126,6 +129,16 @@ interface TerminalTab {
     collabPassword?: string;
     protocol?: 'ssh' | 'telnet' | 'rlogin' | 'raw' | 'serial' | 'local';
     options?: Record<string, string>;
+}
+
+function decodeBytesToString(bytes: number[] | Uint8Array, encoding: string): string {
+    const enc = encoding.toLowerCase();
+    try {
+        const decoder = new TextDecoder(enc);
+        return decoder.decode(new Uint8Array(bytes));
+    } catch (e) {
+        return new TextDecoder('utf-8').decode(new Uint8Array(bytes));
+    }
 }
 
 interface MacroSnippet {
@@ -2838,6 +2851,7 @@ export function SshTerminalPanel() {
     const [showPaneAiPanel, setShowPaneAiPanel] = useState<Record<string, boolean>>({});
     const [cursorCoords, setCursorCoords] = useState<Record<string, { col: number; row: number }>>({});
     const [showCursorAiPopover, setShowCursorAiPopover] = useState<Record<string, boolean>>({});
+    const [bellPanes, setBellPanes] = useState<Record<string, boolean>>({});
 
     // Collaboration / Multiplayer states (moved to top to avoid used-before-declaration compiler error)
     const [teammateCursors, setTeammateCursors] = useState<Record<string, { col: number; row: number; absoluteRow?: number; logicalLineText?: string; charIndex?: number; username: string; systemName?: string; paneId?: string; lastUpdate: number }>>({});
@@ -3479,6 +3493,19 @@ export function SshTerminalPanel() {
     const recordingLogsRef = useRef<Record<string, Array<{ time: number; type: 'output'; data: string }>>>({});
 
     const activeListenersRef = useRef<Record<string, Array<() => void>>>({});
+    const decodersRef = useRef<Record<string, TextDecoder>>({});
+
+    const getDecoder = useCallback((paneId: string, encoding: string) => {
+        const key = `${paneId}-${encoding}`;
+        if (!decodersRef.current[key]) {
+            try {
+                decodersRef.current[key] = new TextDecoder(encoding, { fatal: false });
+            } catch {
+                decodersRef.current[key] = new TextDecoder('utf-8', { fatal: false });
+            }
+        }
+        return decodersRef.current[key];
+    }, []);
 
     const cleanupPaneListeners = useCallback((paneId: string) => {
         const list = activeListenersRef.current[paneId];
@@ -3492,6 +3519,13 @@ export function SshTerminalPanel() {
             });
             activeListenersRef.current[paneId] = [];
         }
+
+        // Clean up decoder for this pane
+        Object.keys(decodersRef.current).forEach((key) => {
+            if (key.startsWith(`${paneId}-`)) {
+                delete decodersRef.current[key];
+            }
+        });
     }, []);
 
     interface ReconnectInfo {
@@ -3537,6 +3571,7 @@ export function SshTerminalPanel() {
     */
 
     const setupCollabListeners = useCallback(async (paneId: string, tab: TerminalTab, term: Terminal) => {
+        const activeTermSettings = useTerminalSettingsStore.getState().settings;
         updateTabStatus(tab.id, 'connected');
         term.writeln('\r\n\x1b[1;36mJoined Co-Terminal Session Successfully\x1b[0m');
         term.writeln('\x1b[90mMultiplayer Active. Cursors synced in real time.\x1b[0m\r\n');
@@ -3545,10 +3580,11 @@ export function SshTerminalPanel() {
         cleanupPaneListeners(paneId);
         const unlistenStdout = await listen<number[]>(`ssh-stdout:${paneId}`, (event) => {
             const bytes = event.payload;
-            term.write(new Uint8Array(bytes));
+            const encoding = tab.options?.encoding || activeTermSettings.encoding || 'utf-8';
+            const decoded = decodeBytesToString(bytes, encoding);
+            term.write(decoded);
 
             if (isRecordingRef.current[paneId]) {
-                const decoded = new TextDecoder().decode(new Uint8Array(bytes));
                 if (!recordingLogsRef.current[paneId]) {
                     recordingLogsRef.current[paneId] = [];
                 }
@@ -3724,14 +3760,16 @@ export function SshTerminalPanel() {
     }, []);
 
     const setupHostListeners = useCallback(async (paneId: string, tab: TerminalTab, term: Terminal) => {
+        const activeTermSettings = useTerminalSettingsStore.getState().settings;
         cleanupPaneListeners(paneId);
         let stdoutAccumulator = '';
         const unlistenStdout = await listen<number[]>(`ssh-stdout:${paneId}`, (event) => {
             const bytes = event.payload;
-            term.write(new Uint8Array(bytes));
+            const encoding = tab.options?.encoding || activeTermSettings.encoding || 'utf-8';
+            const decoded = decodeBytesToString(bytes, encoding);
+            term.write(decoded);
 
             if (isRecordingRef.current[paneId]) {
-                const decoded = new TextDecoder().decode(new Uint8Array(bytes));
                 if (!recordingLogsRef.current[paneId]) {
                     recordingLogsRef.current[paneId] = [];
                 }
@@ -3744,7 +3782,6 @@ export function SshTerminalPanel() {
 
             // Append to transcript if logging is active
             if (loggingPaneIdsRef.current[paneId]) {
-                const decoded = new TextDecoder().decode(new Uint8Array(bytes));
                 const clean = decoded.replace(/[\u001b\u009b][[()#;?]*(?:[0-9]{1,4}(?:;[0-9]{0,4})*)?[0-9A-ORZcf-nqry=><]/g, '');
                 if (clean) {
                     invoke('append_to_transcript', { paneId, text: clean }).catch(() => { });
@@ -3782,8 +3819,7 @@ export function SshTerminalPanel() {
             }, 10);
 
             // Track shell cwd path updates from OSC 7 sequences
-            const chunk = new TextDecoder().decode(new Uint8Array(bytes));
-            stdoutAccumulator += chunk;
+            stdoutAccumulator += decoded;
             if (stdoutAccumulator.length > 2048) {
                 stdoutAccumulator = stdoutAccumulator.slice(-1024);
             }
@@ -4526,8 +4562,18 @@ const handlePasteAttempt = async (paneId: string, customText?: string) => {
 };
 
 const executePaste = (paneId: string, text: string) => {
-    const bytes = Array.from(new TextEncoder().encode(text));
     const isThisPaneSynced = syncPaneIdsRef.current[paneId] !== false;
+
+    const pasteToTerminal = (pId: string) => {
+        const session = terminalsRef.current[pId];
+        if (session && session.term) {
+            session.term.paste(text);
+        } else {
+            // Fallback if terminal object isn't constructed yet
+            const bytes = Array.from(new TextEncoder().encode(text));
+            invoke('write_ssh_input', { tabId: pId, data: bytes }).catch(() => { });
+        }
+    };
 
     if (activeTabId && broadcastTabIdsRef.current[activeTabId] && isThisPaneSynced) {
         const activeTab = tabsRef.current.find(t => t.id === activeTabId);
@@ -4535,11 +4581,11 @@ const executePaste = (paneId: string, text: string) => {
         panes.forEach((pId) => {
             const isTargetPaneSynced = syncPaneIdsRef.current[pId] !== false;
             if (isTargetPaneSynced) {
-                invoke('write_ssh_input', { tabId: pId, data: bytes }).catch(() => { });
+                pasteToTerminal(pId);
             }
         });
     } else {
-        invoke('write_ssh_input', { tabId: paneId, data: bytes }).catch(() => { });
+        pasteToTerminal(paneId);
     }
 };
 
@@ -6182,6 +6228,7 @@ const handleToggleMaximizePane = (paneId: string) => {
             lineHeight: activeTermSettings.lineHeight,
             fontFamily: activeTermSettings.fontFamily,
             cursorStyle: activeTermSettings.cursorStyle,
+            scrollback: activeTermSettings.scrollback || 5000,
             theme: {
                 background: themeConfig.background,
                 foreground: themeConfig.foreground,
@@ -6202,6 +6249,64 @@ const handleToggleMaximizePane = (paneId: string) => {
 
         const searchAddon = new SearchAddon();
         term.loadAddon(searchAddon);
+
+        if (activeTermSettings.webgl) {
+            try {
+                const webglAddon = new WebglAddon();
+                term.loadAddon(webglAddon);
+            } catch (err) {
+                console.warn('Failed to load xterm WebglAddon, falling back to canvas:', err);
+            }
+        }
+
+        if (activeTermSettings.imageAddon) {
+            try {
+                const imageAddon = new ImageAddon();
+                term.loadAddon(imageAddon);
+            } catch (err) {
+                console.warn('Failed to load xterm ImageAddon:', err);
+            }
+        }
+
+        try {
+            const ligaturesAddon = new LigaturesAddon();
+            term.loadAddon(ligaturesAddon);
+        } catch (err) {
+            console.warn('Failed to load xterm LigaturesAddon:', err);
+        }
+
+        term.onTitleChange((title) => {
+            if (title && title.trim()) {
+                setTabs((prev) =>
+                    prev.map((t) => (t.id === tab.id ? { ...t, name: title.trim() } : t))
+                );
+            }
+        });
+
+        term.onBell(() => {
+            // Visual bell
+            setBellPanes((prev) => ({ ...prev, [paneId]: true }));
+            setTimeout(() => {
+                setBellPanes((prev) => ({ ...prev, [paneId]: false }));
+            }, 300);
+
+            // Audio chime using Web Audio API
+            try {
+                const audioCtx = new (window.AudioContext || (window as any).webkitAudioContext)();
+                const osc = audioCtx.createOscillator();
+                const gain = audioCtx.createGain();
+                osc.connect(gain);
+                gain.connect(audioCtx.destination);
+                osc.type = 'sine';
+                osc.frequency.value = 800; // Premium chime tone
+                gain.gain.setValueAtTime(0.04, audioCtx.currentTime);
+                gain.gain.exponentialRampToValueAtTime(0.0001, audioCtx.currentTime + 0.15);
+                osc.start();
+                osc.stop(audioCtx.currentTime + 0.15);
+            } catch (e) {
+                console.warn('Audio Context failed for bell:', e);
+            }
+        });
 
         term.onCursorMove(() => {
             const col = term.buffer.active.cursorX;
@@ -6558,10 +6663,14 @@ const handleToggleMaximizePane = (paneId: string) => {
                 import('@tauri-apps/api/event').then(async ({ listen }) => {
                     const unlistenStdout = await listen<number[]>(`ssh-stdout:${paneId}`, (event) => {
                         const bytes = event.payload;
-                        term.write(new Uint8Array(bytes));
+                        const encoding = tab.options?.encoding || activeTermSettings.encoding || 'utf-8';
+                        const decoder = getDecoder(paneId, encoding);
+                        const decoded = decoder.decode(new Uint8Array(bytes), { stream: true });
+                        if (!decoded) return;
+
+                        term.write(decoded);
                         if (recordingsRef.current[paneId]) {
-                            const text = new TextDecoder().decode(new Uint8Array(bytes));
-                            recordStdoutFrame(paneId, text);
+                            recordStdoutFrame(paneId, decoded);
                         }
 
                         if (tab.id !== activeTabIdRef.current) {
@@ -6706,8 +6815,8 @@ const handleToggleMaximizePane = (paneId: string) => {
                 // Redirect keyboard inputs to PTY
                 term.onData((data) => {
                     if (isInputsLockedRef.current) return;
-                    const bytes = Array.from(new TextEncoder().encode(data));
-                    invoke('write_ssh_input', { tabId: paneId, data: bytes }).catch(() => { });
+                    const encoding = tab.options?.encoding || activeTermSettings.encoding || 'utf-8';
+                    invoke('write_ssh_input_str', { tabId: paneId, text: data, encoding }).catch(() => { });
                     reportCursorPosition(paneId, term);
                 });
 
@@ -6778,10 +6887,14 @@ const handleToggleMaximizePane = (paneId: string) => {
                     import('@tauri-apps/api/event').then(async ({ listen }) => {
                         const unlistenStdout = await listen<number[]>(`local-stdout:${paneId}`, (event) => {
                             const bytes = event.payload;
-                            term.write(new Uint8Array(bytes));
+                            const encoding = tab.options?.encoding || activeTermSettings.encoding || 'utf-8';
+                            const decoder = getDecoder(paneId, encoding);
+                            const decoded = decoder.decode(new Uint8Array(bytes), { stream: true });
+                            if (!decoded) return;
+
+                            term.write(decoded);
                             if (recordingsRef.current[paneId]) {
-                                const text = new TextDecoder().decode(new Uint8Array(bytes));
-                                recordStdoutFrame(paneId, text);
+                                recordStdoutFrame(paneId, decoded);
                             }
                         });
 
@@ -6800,8 +6913,8 @@ const handleToggleMaximizePane = (paneId: string) => {
 
                     // Redirect keyboard inputs to PTY
                     term.onData((data) => {
-                        const bytes = Array.from(new TextEncoder().encode(data));
-                        invoke('write_ssh_input', { tabId: paneId, data: bytes }).catch(() => { });
+                        const encoding = tab.options?.encoding || activeTermSettings.encoding || 'utf-8';
+                        invoke('write_ssh_input_str', { tabId: paneId, text: data, encoding }).catch(() => { });
                     });
 
                     // Resize PTY
@@ -6866,72 +6979,47 @@ const handleToggleMaximizePane = (paneId: string) => {
                 // Hook PTY event listeners
                 import('@tauri-apps/api/event').then(async ({ listen }) => {
                     let stdoutAccumulator = '';
+                    let parsedHome = false;
                     const unlistenStdout = await listen<number[]>(`ssh-stdout:${paneId}`, (event) => {
                         const bytes = event.payload;
-                        term.write(new Uint8Array(bytes));
-                    if (recordingsRef.current[paneId]) {
-                        const text = new TextDecoder().decode(new Uint8Array(bytes));
-                        recordStdoutFrame(paneId, text);
-                    }
+                        const encoding = tab.options?.encoding || activeTermSettings.encoding || 'utf-8';
+                        const decoder = getDecoder(paneId, encoding);
+                        const decoded = decoder.decode(new Uint8Array(bytes), { stream: true });
+                        if (!decoded) return;
 
-                    // Real-time terminal command syntax highlighting
-                    setTimeout(() => {
-                        try {
-                            const buffer = term.buffer.active;
-                            const lineIndex = buffer.cursorY + buffer.baseY;
-                            const line = buffer.getLine(lineIndex);
-                            if (!line) return;
-                            const lineText = line.translateToString(true);
-                            const promptMatch = lineText.match(/^(.*[\$#]\s*)/);
-                            if (!promptMatch) return;
-
-                            const promptLength = promptMatch[1].length;
-                            const cmdPart = lineText.slice(promptLength);
-                            if (!cmdPart.trim()) return;
-
-                            if (buffer.cursorX < promptLength) return;
-
-                            const firstWord = cmdPart.split(/\s+/)[0];
-                            if (COMMANDS_LIST.some(c => c.value === firstWord)) {
-                                const originalCursorX = buffer.cursorX;
-                                const moveToStart = `\r\x1b[${promptLength}C`;
-                                const clearRight = `\x1b[K`;
-                                const coloredCmd = `\x1b[1;32m${firstWord}\x1b[0m` + cmdPart.slice(firstWord.length);
-                                const restoreCursor = `\r\x1b[${originalCursorX}C`;
-
-                                if (!(term as any).isRepainting) {
-                                    (term as any).isRepainting = true;
-                                    term.write(moveToStart + clearRight + coloredCmd + restoreCursor, () => {
-                                        (term as any).isRepainting = false;
-                                    });
-                                }
-                            }
-                        } catch { }
-                    }, 20);
-
-                    // Accumulate to parse home directory silently
-                    const text = new TextDecoder().decode(new Uint8Array(bytes));
-                    stdoutAccumulator += text;
-                    if (stdoutAccumulator.includes('===FP_HOME:')) {
-                        const match = stdoutAccumulator.match(/===FP_HOME:([^\s=]+)===/);
-                        if (match && match[1]) {
-                            const homeDir = match[1].trim();
-                            setTabs((prev) =>
-                                prev.map((t) =>
-                                    t.id === tab.id
-                                        ? { ...t, homeDir, currentDir: t.currentDir === '~' || t.currentDir === '/' || t.currentDir === getHomePrefix(t.user) ? homeDir : t.currentDir }
-                                        : t
-                                )
-                            );
-                            stdoutAccumulator = '';
+                        term.write(decoded);
+                        if (recordingsRef.current[paneId]) {
+                            recordStdoutFrame(paneId, decoded);
                         }
-                    }
 
-                    // Re-evaluate suggestions after terminal renders
-                    setTimeout(() => {
-                        updateSuggestionsListRef.current();
-                    }, 30);
-                });
+                        // Accumulate to parse home directory silently
+                        if (!parsedHome) {
+                            stdoutAccumulator += decoded;
+                            if (stdoutAccumulator.includes('===FP_HOME:')) {
+                                const match = stdoutAccumulator.match(/===FP_HOME:([^\s=]+)===/);
+                                if (match && match[1]) {
+                                    const homeDir = match[1].trim();
+                                    setTabs((prev) =>
+                                        prev.map((t) =>
+                                            t.id === tab.id
+                                                ? { ...t, homeDir, currentDir: t.currentDir === '~' || t.currentDir === '/' || t.currentDir === getHomePrefix(t.user) ? homeDir : t.currentDir }
+                                                : t
+                                        )
+                                    );
+                                    parsedHome = true;
+                                    stdoutAccumulator = '';
+                                }
+                            } else if (stdoutAccumulator.length > 8192) {
+                                // Cap to prevent memory leak
+                                stdoutAccumulator = stdoutAccumulator.slice(-4096);
+                            }
+                        }
+
+                        // Re-evaluate suggestions after terminal renders
+                        setTimeout(() => {
+                            updateSuggestionsListRef.current();
+                        }, 30);
+                    });
 
                 const unlistenMsg = await listen<any>(`collab-msg:${tab.id}`, (event) => {
                     const msg = event.payload;
@@ -7051,8 +7139,8 @@ const handleToggleMaximizePane = (paneId: string) => {
                         }
                     }
 
-                    const bytes = Array.from(new TextEncoder().encode(data));
-                    invoke('write_ssh_input', { tabId: paneId, data: bytes }).catch(() => { });
+                    const encoding = tab.options?.encoding || activeTermSettings.encoding || 'utf-8';
+                    invoke('write_ssh_input_str', { tabId: paneId, text: data, encoding }).catch(() => { });
                 });
 
                 // Resize PTY
@@ -9146,7 +9234,7 @@ title = "Open FilePilot Autopilot Helper Panel"
     <div className = "flex-1 min-h-0 relative overflow-hidden" >
         <div
                       ref={ (el) => bindTerminalEl(paneId, el) }
-className = {`w-full h-full p-2 bg-[#050b14] ${commentsMode ? 'cursor-crosshair' : ''}`}
+className = {`w-full h-full p-2 transition-all duration-75 ${commentsMode ? 'cursor-crosshair' : ''} ${bellPanes[paneId] ? 'bg-red-500/20 shadow-[inset_0_0_15px_rgba(239,68,68,0.5)] ring-2 ring-red-500/60' : 'bg-[#050b14]'}`}
                     />
         <div className = "hidden" data-scroll-nonce={ scrollNonce } />
 

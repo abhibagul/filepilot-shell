@@ -372,6 +372,7 @@ export function ConnectionModal({ onClose }: ConnectionModalProps) {
   const [forwardAgent, setForwardAgent] = useState(false);
   const [skipHostKey, setSkipHostKey] = useState(false);
   const [strongCiphers, setStrongCiphers] = useState(false);
+  const [connectionEncoding, setConnectionEncoding] = useState('default');
   const [publicKey, setPublicKey] = useState('');
   const [publicKeyFilename, setPublicKeyFilename] = useState('');
   const [publicKeyInputType, setPublicKeyInputType] = useState<'file' | 'text'>('file');
@@ -464,6 +465,9 @@ export function ConnectionModal({ onClose }: ConnectionModalProps) {
       }
       if (strongCiphers) {
         options.strong_ciphers_only = 'true';
+      }
+      if (connectionEncoding && connectionEncoding !== 'default') {
+        options.encoding = connectionEncoding;
       }
       if (enableX11) {
         options.enable_x11 = 'true';
@@ -1246,6 +1250,25 @@ export function ConnectionModal({ onClose }: ConnectionModalProps) {
                         <span className="text-xs text-text-secondary">seconds</span>
                         <span className="text-[10px] text-text-muted ml-2">(Saves connection from dropping on inactivity)</span>
                       </div>
+                    </div>
+
+                    <div className="flex flex-col gap-1 col-span-1 sm:col-span-2 border-t border-border/60 pt-2.5">
+                      <label className="flex items-center text-xs font-bold text-text-secondary uppercase tracking-wider gap-1" title="Encoding Override: Select character set decoding rule for this specific session.">
+                        <span>Character Encoding Override</span>
+                      </label>
+                      <select
+                        value={connectionEncoding}
+                        onChange={(e) => setConnectionEncoding(e.target.value)}
+                        className="w-full sm:w-64 px-2.5 py-1.5 bg-surface-3 border border-border hover:border-border-hover rounded-lg text-xs text-text-primary focus:outline-none focus:border-brand-500 font-semibold cursor-pointer transition-all"
+                      >
+                        <option value="default">Use default settings</option>
+                        <option value="utf-8">UTF-8 Unicode</option>
+                        <option value="iso-8859-1">ISO-8859-1 (Latin-1)</option>
+                        <option value="windows-1252">Windows-1252 (ANSI)</option>
+                        <option value="ibm866">CP866 (Cyrillic)</option>
+                        <option value="shift-jis">Shift-JIS (Japanese)</option>
+                        <option value="gb18030">GB18030 / GBK (Chinese)</option>
+                      </select>
                     </div>
 
                     {/* Session Logging Section */}

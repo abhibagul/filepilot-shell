@@ -53,7 +53,8 @@ pub struct CollabHost {
 }
 
 pub struct LocalPtySession {
-    pub child: tokio::process::Child,
+    pub master: Box<dyn portable_pty::MasterPty + Send>,
+    pub child: Box<dyn portable_pty::Child + Send>,
     pub input_tx: tokio::sync::mpsc::Sender<Vec<u8>>,
     pub cancel_tx: Option<tokio::sync::mpsc::Sender<()>>,
     pub parent_tab_id: Option<String>,
