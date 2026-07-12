@@ -10,6 +10,7 @@ import {
   Copy,
   Trash2,
   X,
+  Search,
   Keyboard,
   ChevronDown,
   ChevronRight,
@@ -58,6 +59,8 @@ export function Sidebar({ onConnect, onSettings, onShortcuts }: SidebarProps) {
   const [vaults, setVaults] = useState<{ id: string; name: string; url: string; token: string; suspended?: boolean; }[]>([]);
   const [expandedVaults, setExpandedVaults] = useState<Record<string, boolean>>({});
   const [expandedFolders, setExpandedFolders] = useState<Record<string, boolean>>({});
+  const [searchQuery, setSearchQuery] = useState('');
+  const [selectedTags, setSelectedTags] = useState<string[]>([]);
 
   const loadVaults = async () => {
     try {
@@ -467,6 +470,15 @@ export function Sidebar({ onConnect, onSettings, onShortcuts }: SidebarProps) {
     }
   };
 
+  const regularProfiles = profiles.filter(p => !p.tags?.includes('enterprise'));
+  const uniqueTags = Array.from(
+    new Set(
+      regularProfiles
+        .flatMap(p => p.tags || [])
+        .filter(t => t && t !== 'enterprise' && !t.startsWith('vault:'))
+    )
+  ).sort();
+
   return (
     <div className="sidebar-container flex flex-col w-56 bg-surface-1 border-r border-border shrink-0 select-none text-xs">
       {/* Logo / Brand */}
@@ -555,12 +567,85 @@ export function Sidebar({ onConnect, onSettings, onShortcuts }: SidebarProps) {
             </div>
           </div>
 
+          {/* Search bar & Tag Filters */}
+          {regularProfiles.length > 0 && (
+            <div className="space-y-1.5 mb-2 animate-fade-in text-left">
+              {/* Search input */}
+              <div className="px-2">
+                <div className="relative flex items-center">
+                  <input
+                    type="text"
+                    placeholder="Search connections, tags, hosts..."
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    className="w-full pl-7 pr-6 py-1 bg-[#001721] border border-border/80 text-text-primary rounded-md text-[11px] placeholder:text-text-muted focus:outline-none focus:border-brand-500 transition-colors"
+                  />
+                  <Search className="absolute left-2.5 text-text-muted shrink-0" size={10} />
+                  {searchQuery && (
+                    <button
+                      onClick={() => setSearchQuery('')}
+                      className="absolute right-2 p-0.5 rounded-full hover:bg-surface-3 text-text-muted hover:text-text-primary border-none bg-transparent cursor-pointer flex items-center"
+                    >
+                      <X size={10} />
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {/* Tag Pills row */}
+              {uniqueTags.length > 0 && (
+                <div className="px-2 flex flex-wrap gap-1 max-h-20 overflow-y-auto custom-scrollbar">
+                  {uniqueTags.map((tag) => {
+                    const isSelected = selectedTags.includes(tag);
+                    return (
+                      <button
+                        key={tag}
+                        onClick={() => {
+                          setSelectedTags(prev =>
+                            prev.includes(tag) ? prev.filter(t => t !== tag) : [...prev, tag]
+                          );
+                        }}
+                        className={`px-1.5 py-0.5 rounded-full text-[9px] font-medium border cursor-pointer transition-all duration-150 ${
+                          isSelected
+                            ? 'bg-brand-500/25 border-brand-500 text-brand-400 hover:bg-brand-500/35'
+                            : 'bg-surface-2 border-border/60 text-text-secondary hover:bg-surface-hover hover:text-text-primary'
+                        }`}
+                      >
+                        #{tag}
+                      </button>
+                    );
+                  })}
+                  {selectedTags.length > 0 && (
+                    <button
+                      onClick={() => setSelectedTags([])}
+                      className="px-1.5 py-0.5 rounded-full text-[9px] font-semibold bg-red-500/10 border border-red-500/30 text-red-400 hover:bg-red-500/20 cursor-pointer transition-all duration-150"
+                    >
+                      Clear Tags
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
+
           {(() => {
-            const regularProfiles = profiles.filter(p => !p.tags?.includes('enterprise'));
-            if (regularProfiles.length === 0) {
+            const filteredProfiles = regularProfiles.filter(p => {
+              const q = searchQuery.toLowerCase().trim();
+              const matchesText = !q || (
+                p.name?.toLowerCase().includes(q) ||
+                p.host?.toLowerCase().includes(q) ||
+                p.username?.toLowerCase().includes(q) ||
+                p.protocol?.toLowerCase().includes(q) ||
+                p.tags?.some(t => t.toLowerCase().includes(q))
+              );
+              const matchesTags = selectedTags.every(t => p.tags?.includes(t));
+              return matchesText && matchesTags;
+            });
+
+            if (filteredProfiles.length === 0) {
               return (
                 <p className="text-[10px] text-text-muted italic px-2 py-1 text-left">
-                  No saved profiles.
+                  {searchQuery || selectedTags.length > 0 ? 'No matching connections.' : 'No saved profiles.'}
                 </p>
               );
             }
@@ -569,7 +654,7 @@ export function Sidebar({ onConnect, onSettings, onShortcuts }: SidebarProps) {
             const groups: Record<string, ConnectionProfile[]> = {};
             const rootProfiles: ConnectionProfile[] = [];
 
-            regularProfiles.forEach(p => {
+            filteredProfiles.forEach(p => {
               const folderTag = p.tags?.find(t => t !== 'enterprise' && !t.startsWith('vault:'));
               if (folderTag) {
                 if (!groups[folderTag]) groups[folderTag] = [];
@@ -583,7 +668,9 @@ export function Sidebar({ onConnect, onSettings, onShortcuts }: SidebarProps) {
               <div className="space-y-1">
                 {/* Render tag folders */}
                 {Object.entries(groups).map(([folderName, folderProfiles]) => {
-                  const isFolderExpanded = expandedFolders[folderName] ?? false;
+                  const isFolderExpanded = (searchQuery || selectedTags.length > 0)
+                    ? true
+                    : (expandedFolders[folderName] ?? false);
                   return (
                     <div key={folderName} className="space-y-0.5">
                       <div
